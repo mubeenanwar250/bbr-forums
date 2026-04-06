@@ -1,20 +1,68 @@
 "use client";
 
-import { use } from "react";
+import { use, useMemo, useState } from "react";
 import MainLayout from "@/components/layout/MainLayout";
 import { useGetThreadByIdQuery } from "@/features/threadsApi";
-import { useGetRepliesByThreadQuery } from "@/features/repliesApi";
+import { useFirestoreRealtime } from "@/hooks/useFirestoreRealtime";
+import { collection, addDoc, serverTimestamp, orderBy } from "firebase/firestore";
+import { db } from "@/config/firebase";
 import { ReplyCard } from "@/components/forum/ReplyCard";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 import { formatDistanceToNow } from "date-fns";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
+import { useSelector } from "react-redux";
+import { RootState } from "@/store/store";
+import { Reply } from "@/types";
 
 export default function ThreadPage({ params }: { params: Promise<{ threadId: string }> }) {
   const { threadId } = use(params);
+  const { user, isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const [replyContent, setReplyContent] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const { data: thread, isLoading: isLoadingThread } = useGetThreadByIdQuery(threadId);
-  const { data: replies, isLoading: isLoadingReplies } = useGetRepliesByThreadQuery(threadId);
+
+  const replyConstraints = useMemo(() => [orderBy("createdAt", "asc")], []);
+  const { data: replies, loading: isLoadingReplies } = useFirestoreRealtime<Reply>(
+    `threads/${threadId}/replies`,
+    replyConstraints
+  );
+
+  const handleAddReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAuthenticated) {
+      toast.error("Please login to reply");
+      return;
+    }
+    if (!replyContent.trim()) {
+      toast.error("Reply cannot be empty");
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      await addDoc(collection(db, `threads/${threadId}/replies`), {
+        threadId,
+        content: replyContent.trim(),
+        userId: user!.id,
+        authorId: user!.id, // authorId is used in thread detail
+        authorName: user!.name,
+        authorRole: user!.role,
+        createdAt: serverTimestamp(),
+      });
+      setReplyContent("");
+      toast.success("Reply added successfully");
+    } catch (error: any) {
+      console.error("Error adding reply:", error);
+      toast.error("Failed to add reply");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   if (isLoadingThread) return <MainLayout><p>Loading thread...</p></MainLayout>;
   if (!thread) return <MainLayout><p>Thread not found.</p></MainLayout>;
@@ -43,11 +91,11 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
         {/* Replies Section */}
         <div className="space-y-6">
           <h3 className="text-xl font-semibold">Replies ({replies?.length || 0})</h3>
-          
+
           <div className="space-y-4">
             {isLoadingReplies ? (
               <p>Loading replies...</p>
-            ) : replies?.length ? (
+            ) : replies && replies.length > 0 ? (
               replies.map((reply) => (
                 <ReplyCard key={reply.id} reply={reply} />
               ))
@@ -56,9 +104,22 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
             )}
           </div>
 
-          <div className="pt-4">
-             <Button>Add a Reply</Button>
-          </div>
+          {isAuthenticated && (
+            <div className="pt-8">
+              <h4 className="text-lg font-medium mb-4">Add a Reply</h4>
+              <form onSubmit={handleAddReply} className="space-y-4">
+                <Textarea
+                  placeholder="Type your reply here..."
+                  value={replyContent}
+                  onChange={(e) => setReplyContent(e.target.value)}
+                  rows={4}
+                />
+                <Button type="submit" disabled={isSubmitting || !replyContent.trim()} style={{}} style={{ backgroundColor: "#ddb467" }}>
+                  {isSubmitting ? "Posting..." : "Post Reply"}
+                </Button>
+              </form>
+            </div>
+          )}
         </div>
       </div>
     </MainLayout>

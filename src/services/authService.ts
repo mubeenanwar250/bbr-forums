@@ -234,9 +234,12 @@ export const authService = {
         storeTokens(tokens);
         return user;
       } catch (error: any) {
-        console.error('Demo login error:', error);
+        // Only log to console if it's not a common auth error
+        if (!error.isAuthError && error.message !== 'Invalid credentials' && error.message !== 'User not found') {
+          console.error('Demo login error:', error);
+        }
         
-        // Fallback to local demo users
+        // Fallback to local demo users if it's a connection or real error
         const user = demoUsers.find(u => u.email === data.email);
         
         if (!user) {
@@ -245,7 +248,6 @@ export const authService = {
 
         // Check if password matches (for demo mode)
         if (user.password !== data.password) {
-          console.log('Password does not match');
           throw new Error('Invalid credentials');
         }
 

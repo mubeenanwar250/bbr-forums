@@ -66,7 +66,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row" style={{ background: 'linear-gradient(180deg, rgb(235 235 235 / 80%) 0%, rgb(253 253 253) 40%, rgb(255 255 255) 78%, rgba(231, 236, 248, 0) 100%)' }}>
+    <div className="min-h-screen flex flex-col lg:flex-row bg-background">
       {/* Left side - Full Screen Image Cover */}
       <div className="lg:w-1/2 relative overflow-hidden">
         <img
@@ -78,9 +78,9 @@ export default function LoginPage() {
       </div>
 
       {/* Right side - Login Form */}
-      <div className="lg:w-1/2 flex items-center justify-center bg-background p-8" >
-        <Card className="w-full max-w-md" style={{ borderRadius: '5px', backgroundColor: '#f5f4f4' }}>
-          <h1 className="text-2xl font-bold text-center" style={{ color: '#40475c' }}>BBR - Boat Forums</h1>
+      <div className="lg:w-1/2 flex items-center justify-center p-8 bg-background/50 backdrop-blur-sm" >
+        <Card className="w-full max-w-md border-border shadow-2xl bg-card">
+          <h1 className="text-2xl font-bold text-center pt-6 text-foreground">BBR - Boat Forums</h1>
 
           <CardHeader className="text-center">
             <CardTitle className="text-2xl">Sign In</CardTitle>
@@ -92,7 +92,7 @@ export default function LoginPage() {
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" suppressHydrationWarning>
               <div className="space-y-4">
                 <div>
-                  <label htmlFor="email" className="font-medium" style={{ color: '#000000' }}>Email</label>
+                  <label htmlFor="email" className="font-medium text-foreground">Email</label>
                   <Input
                     id="email"
                     type="email"
@@ -101,7 +101,7 @@ export default function LoginPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="password" className="font-medium" style={{ color: '#000000' }}>Password</label>
+                  <label htmlFor="password" className="font-medium text-foreground">Password</label>
                   <div className="relative">
                     <Input
                       id="password"
@@ -129,17 +129,7 @@ export default function LoginPage() {
                     <AlertDescription>{error}</AlertDescription>
                   </Alert>
                 )}
-                <Button type="submit" className="w-full font-medium" style={{
-                  backgroundColor: '#1a1a1a',
-                  borderColor: '#1a1a1a',
-                  color: '#ffffff',
-                  borderRadius: '8px !important',
-                  fontWeight: '400 !important',
-                  fontFamily: '"Fjalla One", sans-serif !important',
-                  fontSize: '16px !important',
-                  lineHeight: '1.5 !important',
-                  padding: '12px 20px !important'
-                }} disabled={isLoading}>
+                <Button type="submit" className="w-full font-medium h-12 bg-primary text-primary-foreground hover:bg-primary/90" disabled={isLoading}>
                   {isLoading ? (
                     <LoadingSpinner size="sm" text="Signing in..." />
                   ) : (

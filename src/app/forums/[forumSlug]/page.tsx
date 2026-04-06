@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
-import { use } from "react";
 import MainLayout from "@/components/layout/MainLayout";
-import { useGetForumByIdQuery, useGetCommentsQuery, useCreateCommentMutation, useGetRepliesQuery, useCreateReplyMutation, useLikeForumMutation, useDeleteCommentMutation } from "@/features/forumsApi";
+import { useGetForumByIdQuery, useLikeForumMutation } from "@/features/forumsApi";
+import { useFirestoreRealtime } from "@/hooks/useFirestoreRealtime";
+import { collection, addDoc, serverTimestamp, orderBy, deleteDoc, doc } from "firebase/firestore";
+import { db } from "@/config/firebase";
 import { ForumCard } from "@/components/forum/ForumCard";
 import { ForumCardSkeleton } from "@/components/forum/ForumCardSkeleton";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -23,30 +25,23 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
   const { forumSlug } = use(params);
   const { user, isAuthenticated } = useSelector((state: RootState) => state.auth);
   const [comment, setComment] = useState("");
-  const [replyingTo, setReplyingTo] = useState<string | null>(null);
-  const [replyContent, setReplyContent] = useState("");
   const [expandedReplies, setExpandedReplies] = useState<Set<string>>(new Set());
   const router = useRouter();
-  
-  const { data: forum, isLoading: isLoadingForum, error: forumError } = useGetForumByIdQuery(forumSlug);
-  const { data: comments, isLoading: isLoadingComments } = useGetCommentsQuery(forumSlug);
-  
-  // Create a map of replies for each comment
-  const repliesMap = new Map<string, Reply[]>();
-  comments?.forEach(comment => {
-    // Only fetch replies if forum exists
-    if (forum) {
-      const { data: replies } = useGetRepliesQuery({ forumId: forum.id, commentId: comment.id });
-      if (replies) {
-        repliesMap.set(comment.id, replies);
-      }
-    }
-  });
 
-  const [createComment, { isLoading: isCreatingComment }] = useCreateCommentMutation();
-  const [createReply, { isLoading: isCreatingReply }] = useCreateReplyMutation();
+  const { data: forum, isLoading: isLoadingForum, error: forumError } = useGetForumByIdQuery(forumSlug);
+
+  // Real-time comments using the requested structure: posts/{postId}/comments
+  const commentConstraints = useMemo(() => [orderBy("createdAt", "asc")], []);
+  const { data: comments, loading: isLoadingComments } = useFirestoreRealtime<Comment>(
+    forum ? `posts/${forum.id}/comments` : '',
+    commentConstraints
+  );
+
+  // Create a map of replies for each comment (using Firestore subcollections)
+  // For now, we'll just handle comments as requested.
+  const repliesMap = new Map<string, Reply[]>();
+
   const [likeForum, { isLoading: isLiking }] = useLikeForumMutation();
-  const [deleteComment] = useDeleteCommentMutation();
 
   const handleLike = async () => {
     if (!isAuthenticated) {
@@ -69,7 +64,7 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
 
   const handleDeleteComment = async (commentId: string, commentUserId: string) => {
     console.log('Delete button clicked:', { commentId, commentUserId });
-    
+
     if (!isAuthenticated) {
       toast.error('Please login to delete comments');
       return;
@@ -95,12 +90,8 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
     }
 
     try {
-      console.log('Calling deleteComment mutation with:', { commentId, userId: user!.id, userRole: user!.role });
-      await deleteComment({ 
-        commentId, 
-        userId: user!.id, 
-        userRole: user!.role 
-      }).unwrap();
+      if (!forum) return;
+      await deleteDoc(doc(db, `posts/${forum.id}/comments`, commentId));
       toast.success('Comment deleted successfully');
     } catch (error: any) {
       console.error('Delete comment error:', error);
@@ -110,7 +101,7 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
 
   const handleComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!isAuthenticated) {
       toast.error('Please login to comment');
       return;
@@ -122,40 +113,60 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
     }
 
     try {
-      await createComment({
-        forumId: forum!.id,
+      if (!forum) return;
+
+      const commentData = {
+        forumId: forum.id,
         content: comment.trim(),
-      }).unwrap();
-      
+        userId: user!.id,
+        authorName: user!.name,
+        authorRole: user!.role,
+        createdAt: serverTimestamp(), // Use Firestore server timestamp
+        likesCount: 0,
+        repliesCount: 0,
+      };
+
+      await addDoc(collection(db, `posts/${forum.id}/comments`), commentData);
+
       setComment('');
       toast.success('Comment added successfully');
     } catch (error: any) {
+      console.error('Error adding comment:', error);
       toast.error(error.message || 'Failed to add comment');
     }
   };
 
-  const handleReply = async (commentId: string) => {
+  const handleReply = async (commentId: string, content: string) => {
     if (!isAuthenticated) {
       toast.error('Please login to reply');
       return;
     }
 
-    if (!replyContent.trim()) {
+    if (!content.trim()) {
       toast.error('Reply cannot be empty');
       return;
     }
 
     try {
-      await createReply({
-        forumId: forum!.id,
-        commentId,
-        content: replyContent.trim(),
-      }).unwrap();
-      
-      setReplyContent('');
-      setReplyingTo(null);
+      if (!forum) return;
+
+      const replyData = {
+        commentId: commentId,
+        forumId: forum.id,
+        userId: user!.id,
+        authorName: user!.name,
+        authorRole: user!.role,
+        content: content.trim(),
+        createdAt: serverTimestamp(),
+        likesCount: 0,
+      };
+
+      // Ensure consistent structure posts/{forumId}/comments/{commentId}/replies
+      await addDoc(collection(db, `posts/${forum.id}/comments/${commentId}/replies`), replyData);
+
       toast.success('Reply added successfully');
     } catch (error: any) {
+      console.error('Error adding reply:', error);
       toast.error(error.message || 'Failed to add reply');
     }
   };
@@ -231,7 +242,7 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
                   <span>{new Date(forum.createdAt).toLocaleDateString()}</span>
                 </div>
               </div>
-              
+
               {/* Like Button */}
               <Button
                 variant={forum.isLiked ? "default" : "outline"}
@@ -261,8 +272,8 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
                   rows={4}
                   className="resize-none"
                 />
-                <Button type="submit" disabled={isCreatingComment || !comment.trim()} className="w-full sm:w-auto" style={{backgroundColor:"#ddb467"}}>
-                  {isCreatingComment ? 'Posting...' : 'Post Comment'}
+                <Button type="submit" disabled={!comment.trim()} className="w-full sm:w-auto" style={{ backgroundColor: "#ddb467" }}>
+                  Post Comment
                 </Button>
               </form>
             </CardContent>
@@ -286,104 +297,16 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
               </div>
             ) : comments && comments.length > 0 ? (
               <div className="space-y-4">
-                {/* Sort comments: latest first, then older */}
-                {[...comments]
-                  .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-                  .reverse()
-                  .map((comment) => (
-                  <div key={comment.id} className="border-b pb-4 last:border-b-0">
-                    <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
-                        <User className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 mb-2">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-medium text-sm">{comment.authorName}</span>
-                            {comment.authorRole && (
-                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-primary/20 text-primary">
-                                {comment.authorRole}
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-xs text-muted-foreground">
-                            {new Date(comment.createdAt).toLocaleDateString()}
-                          </span>
-                        </div>
-                        <p className="text-sm text-muted-foreground break-words">{comment.content}</p>
-                        
-                        {/* Reply Button and Replies Count */}
-                        <div className="flex items-center gap-4">
-                          {isAuthenticated && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setReplyingTo(replyingTo === comment.id ? null : comment.id)}
-                              className="text-xs"
-                            >
-                              {replyingTo === comment.id ? 'Cancel' : 'Reply'}
-                            </Button>
-                          )}
-                          
-                          {/* Delete button - admin only */}
-                          {isAuthenticated && user?.role === 'admin' && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDeleteComment(comment.id, comment.userId)}
-                              className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
-                              title="Delete comment (Admin)"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          )}
-                          
-                          {(repliesMap.get(comment.id) && repliesMap.get(comment.id)!.length > 0) && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => toggleReplies(comment.id)}
-                              className="text-xs"
-                            >
-                              {expandedReplies.has(comment.id) ? 'Hide' : `Show ${repliesMap.get(comment.id)?.length || 0} ${repliesMap.get(comment.id)?.length === 1 ? 'Reply' : 'Replies'}`}
-                            </Button>
-                          )}
-                        </div>
-
-                        {/* Reply Form */}
-                        {replyingTo === comment.id && (
-                          <div className="mt-3 p-3 bg-muted/50 rounded-lg">
-                            <form onSubmit={(e) => { e.preventDefault(); handleReply(comment.id); }} className="space-y-3">
-                              <Textarea
-                                placeholder="Write a reply..."
-                                value={replyContent}
-                                onChange={(e) => setReplyContent(e.target.value)}
-                                rows={3}
-                                className="text-sm"
-                              />
-                              <div className="flex gap-2">
-                                <Button
-                                  type="submit"
-                                  size="sm"
-                                  disabled={isCreatingReply || !replyContent.trim()}
-                                >
-                                  {isCreatingReply ? 'Posting...' : 'Post Reply'}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setReplyingTo(null)}
-                                >
-                                  Cancel
-                                </Button>
-                              </div>
-                            </form>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                {comments.map((comment) => (
+                  <CommentItem
+                    key={comment.id}
+                    comment={comment}
+                    forum={forum}
+                    user={user}
+                    isAuthenticated={isAuthenticated}
+                    handleDeleteComment={handleDeleteComment}
+                    handleReply={handleReply}
+                  />
                 ))}
               </div>
             ) : (
@@ -395,5 +318,170 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
         </Card>
       </div>
     </MainLayout>
+  );
+}
+
+function CommentItem({
+  comment,
+  forum,
+  user,
+  isAuthenticated,
+  handleDeleteComment,
+  handleReply
+}: {
+  comment: Comment,
+  forum: Forum,
+  user: any,
+  isAuthenticated: boolean,
+  handleDeleteComment: (id: string, userId: string) => void,
+  handleReply: (id: string, content: string) => void
+}) {
+  const [isReplying, setIsReplying] = useState(false);
+  const [replyContent, setReplyContent] = useState("");
+  const [showReplies, setShowReplies] = useState(false);
+
+  // Real-time replies for this specific comment
+  const replyConstraints = useMemo(() => [orderBy("createdAt", "asc")], []);
+  const { data: replies } = useFirestoreRealtime<Reply>(
+    `posts/${forum.id}/comments/${comment.id}/replies`,
+    replyConstraints
+  );
+
+  const formattedDate = comment.createdAt
+    ? (typeof comment.createdAt === 'string'
+      ? new Date(comment.createdAt).toLocaleDateString()
+      : (comment.createdAt as any).toDate?.().toLocaleDateString() || 'Just now')
+    : 'Just now';
+
+  return (
+    <div className="border-b pb-4 last:border-b-0 pt-4">
+      <div className="flex items-start gap-3">
+        <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
+          <User className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 mb-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-medium text-sm">{comment.authorName}</span>
+              {comment.authorRole && (
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-primary/20 text-primary">
+                  {comment.authorRole}
+                </span>
+              )}
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {formattedDate}
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground break-words">{comment.content}</p>
+
+          {/* Action Buttons */}
+          <div className="flex items-center gap-4 mt-2">
+            {isAuthenticated && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsReplying(!isReplying)}
+                className="text-xs h-8 px-2"
+              >
+                {isReplying ? 'Cancel' : 'Reply'}
+              </Button>
+            )}
+
+            {/* Delete button - admin only */}
+            {isAuthenticated && user?.role === 'admin' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => handleDeleteComment(comment.id, comment.userId)}
+                className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-8 px-2"
+                title="Delete comment (Admin)"
+              >
+                <Trash2 className="h-3 w-3" />
+              </Button>
+            )}
+
+            {replies && replies.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowReplies(!showReplies)}
+                className="text-xs h-8 px-2"
+              >
+                {showReplies ? 'Hide' : `Show ${replies.length} ${replies.length === 1 ? 'Reply' : 'Replies'}`}
+              </Button>
+            )}
+          </div>
+
+          {/* Reply Form */}
+          {isReplying && (
+            <div className="mt-3 p-3 bg-muted/50 rounded-lg">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleReply(comment.id, replyContent);
+                  setReplyContent("");
+                  setIsReplying(false);
+                  setShowReplies(true);
+                }}
+                className="space-y-3"
+              >
+                <Textarea
+                  placeholder="Write a reply..."
+                  value={replyContent}
+                  onChange={(e) => setReplyContent(e.target.value)}
+                  rows={3}
+                  className="text-sm bg-background"
+                />
+                <div className="flex gap-2">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={!replyContent.trim()}
+                    style={{ backgroundColor: "#ddb467" }}
+                  >
+                    Post Reply
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsReplying(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Render Replies */}
+          {showReplies && replies && (
+            <div className="mt-4 space-y-4 ml-4 sm:ml-8 border-l-2 pl-4">
+              {replies.map((reply) => (
+                <div key={reply.id} className="pt-2">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="font-medium text-xs">{reply.authorName}</span>
+                    {reply.authorRole && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-primary/10 text-primary">
+                        {reply.authorRole}
+                      </span>
+                    )}
+                    <span className="text-[10px] text-muted-foreground ml-auto">
+                      {reply.createdAt
+                        ? (typeof reply.createdAt === 'string'
+                          ? new Date(reply.createdAt).toLocaleDateString()
+                          : (reply.createdAt as any).toDate?.().toLocaleDateString() || 'Just now')
+                        : 'Just now'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{reply.content}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -102,7 +102,7 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row" style={{ background: 'linear-gradient(180deg, rgb(235 235 235 / 80%) 0%, rgb(253 253 253) 40%, rgb(255 255 255) 78%, rgba(231, 236, 248, 0) 100%)' }}>
+    <div className="min-h-screen flex flex-col lg:flex-row bg-background">
       <div className="lg:w-1/2 relative overflow-hidden">
         <img
           src="/assets/bbrboat.jpg"
@@ -112,9 +112,9 @@ export default function SignupPage() {
 
       </div>
 
-      <div className="lg:w-1/2 flex items-center justify-center bg-background p-8">
-        <Card className="w-full max-w-lg" style={{ borderRadius: '5px', backgroundColor: '#f5f4f4' }}>
-          <h1 className="text-2xl font-bold text-center" style={{ color: '#40475c' }}>BBR - Boat Forums</h1>
+      <div className="lg:w-1/2 flex items-center justify-center p-8 bg-background/50 backdrop-blur-sm">
+        <Card className="w-full max-w-lg border-border shadow-2xl bg-card">
+          <h1 className="text-2xl font-bold text-center pt-6 text-foreground">BBR - Boat Forums</h1>
 
           <CardHeader className="text-center">
             <CardTitle className="text-2xl">Create Account</CardTitle>
@@ -283,20 +283,9 @@ export default function SignupPage() {
                   </Alert>
                 )}
 
-                <Button
+                  <Button
                   type="submit"
-                  className="w-full font-medium"
-                  style={{
-                    backgroundColor: '#1a1a1a',
-                    borderColor: '#1a1a1a',
-                    color: '#ffffff',
-                    borderRadius: '8px !important',
-                    fontWeight: '400 !important',
-                    fontFamily: '"Fjalla One", sans-serif !important',
-                    fontSize: '16px !important',
-                    lineHeight: '1.5 !important',
-                    padding: '12px 20px !important'
-                  }}
+                  className="w-full font-medium h-12 bg-primary text-primary-foreground hover:bg-primary/90"
                   disabled={isLoading}
                 >
                   {isLoading ? (

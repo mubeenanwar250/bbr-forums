@@ -12,7 +12,12 @@ export function ReplyCard({ reply }: { reply: any }) {
         <div className="flex flex-col">
           <span className="font-semibold text-sm">{reply.authorId}</span>
           <span className="text-xs text-muted-foreground">
-             {reply.createdAt ? formatDistanceToNow(new Date(reply.createdAt), { addSuffix: true }) : 'recently'}
+             {reply.createdAt 
+               ? formatDistanceToNow(
+                   reply.createdAt.toDate ? reply.createdAt.toDate() : new Date(reply.createdAt), 
+                   { addSuffix: true }
+                 ) 
+               : 'recently'}
           </span>
         </div>
       </CardHeader>
