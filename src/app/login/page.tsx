@@ -89,7 +89,6 @@ export default function LoginPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {/* @ts-expect-error No SSR/Client hydration mismatch */}
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" suppressHydrationWarning>
               <div className="space-y-4">
                 <div>

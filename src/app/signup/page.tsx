@@ -124,7 +124,6 @@ export default function SignupPage() {
           </CardHeader>
           <CardContent>
             <Form {...form}>
-              {/* @ts-expect-error No SSR/Client hydration mismatch */}
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" suppressHydrationWarning>
                 <FormField
                   control={form.control}
@@ -255,7 +254,6 @@ export default function SignupPage() {
                             <input
                               type="radio"
                               id={role}
-                              value={role}
                               {...field}
                               className="peer sr-only"
                             />

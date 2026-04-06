@@ -95,13 +95,17 @@ export default function AdminPage() {
     return (
       <MainLayout>
         <div className="flex flex-col items-center justify-center py-12">
-          <p className="text-destructive mb-2 text-lg">Error loading forums</p>
-          <p className="text-sm text-muted-foreground mb-4">
-            {forumsError?.data?.message || 'Unable to connect to the server. Please check your internet connection.'}
-          </p>
-          <Button onClick={() => window.location.reload()} variant="outline">
-            Try Again
-          </Button>
+          <div className="text-center py-8">
+            <p className="text-destructive mb-2 text-lg">Error loading forums</p>
+            <p className="text-sm text-muted-foreground mb-4">
+              {typeof forumsError === 'object' && 'error' in forumsError 
+                ? forumsError.error 
+                : 'Unable to connect to server. Please check your internet connection.'}
+            </p>
+            <Button onClick={() => window.location.reload()} variant="outline">
+              Try Again
+            </Button>
+          </div>
         </div>
       </MainLayout>
     );

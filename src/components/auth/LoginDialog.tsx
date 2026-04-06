@@ -31,6 +31,7 @@ import { User } from "lucide-react";
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
+  password: z.string().min(1, "Password is required"),
   role: z.enum(['admin', 'owner', 'renter']),
 });
 
@@ -84,6 +85,19 @@ export function LoginDialog() {
                   <FormLabel>Email</FormLabel>
                   <FormControl>
                     <Input placeholder="Enter your email" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Password</FormLabel>
+                  <FormControl>
+                    <Input type="password" placeholder="Enter your password" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

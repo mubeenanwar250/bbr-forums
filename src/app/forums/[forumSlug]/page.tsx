@@ -15,7 +15,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { ArrowLeft, Heart, MessageCircle, User, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { Forum, Comment } from "@/types";
+import { Forum, Comment, Reply } from "@/types";
+import { RootState } from "@/store/store";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function SingleForumPage({ params }: { params: Promise<{ forumSlug: string }> }) {
@@ -28,9 +29,20 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
   const router = useRouter();
   
   const { data: forum, isLoading: isLoadingForum, error: forumError } = useGetForumByIdQuery(forumSlug);
-  const { data: comments, isLoading: isLoadingComments } = useGetCommentsQuery(forum?.id || '', {
-    skip: !forum?.id,
+  const { data: comments, isLoading: isLoadingComments } = useGetCommentsQuery(forumSlug);
+  
+  // Create a map of replies for each comment
+  const repliesMap = new Map<string, Reply[]>();
+  comments?.forEach(comment => {
+    // Only fetch replies if forum exists
+    if (forum) {
+      const { data: replies } = useGetRepliesQuery({ forumId: forum.id, commentId: comment.id });
+      if (replies) {
+        repliesMap.set(comment.id, replies);
+      }
+    }
   });
+
   const [createComment, { isLoading: isCreatingComment }] = useCreateCommentMutation();
   const [createReply, { isLoading: isCreatingReply }] = useCreateReplyMutation();
   const [likeForum, { isLoading: isLiking }] = useLikeForumMutation();
@@ -42,9 +54,14 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
       return;
     }
 
+    if (!forum) {
+      toast.error('Forum not found');
+      return;
+    }
+
     try {
-      await likeForum({ forumId: forum!.id }).unwrap();
-      toast.success(forum!.isLiked ? 'Forum unliked' : 'Forum liked');
+      await likeForum({ forumId: forum.id }).unwrap();
+      toast.success(forum.isLiked ? 'Forum unliked' : 'Forum liked');
     } catch (error: any) {
       toast.error(error.message || 'Failed to like forum');
     }
@@ -321,14 +338,14 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
                             </Button>
                           )}
                           
-                          {(comment.replies && comment.replies.length > 0) && (
+                          {(repliesMap.get(comment.id) && repliesMap.get(comment.id)!.length > 0) && (
                             <Button
                               variant="ghost"
                               size="sm"
                               onClick={() => toggleReplies(comment.id)}
                               className="text-xs"
                             >
-                              {expandedReplies.has(comment.id) ? 'Hide' : `Show ${comment.replies.length} ${comment.replies.length === 1 ? 'Reply' : 'Replies'}`}
+                              {expandedReplies.has(comment.id) ? 'Hide' : `Show ${repliesMap.get(comment.id)?.length || 0} ${repliesMap.get(comment.id)?.length === 1 ? 'Reply' : 'Replies'}`}
                             </Button>
                           )}
                         </div>
@@ -364,35 +381,6 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
                             </form>
                           </div>
                         )}
-
-                        {/* Replies Display */}
-                        {comment.replies && comment.replies.length > 0 && expandedReplies.has(comment.id) && (
-                          <div className="mt-4 space-y-3 pl-8 border-l-2 border-muted">
-                            {comment.replies.map((reply) => (
-                              <div key={reply.id} className="bg-muted/30 rounded-lg p-3">
-                                <div className="flex items-start gap-2">
-                                  <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
-                                    <User className="h-3 w-3 text-primary" />
-                                  </div>
-                                  <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-2">
-                                      <span className="font-medium text-sm">{reply.authorName}</span>
-                                      {reply.authorRole && (
-                                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-primary/20 text-primary">
-                                          {reply.authorRole}
-                                        </span>
-                                      )}
-                                      <span className="text-xs text-muted-foreground">
-                                        {new Date(reply.createdAt).toLocaleDateString()}
-                                      </span>
-                                    </div>
-                                    <p className="text-xs">{reply.content}</p>
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -400,7 +388,7 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
               </div>
             ) : (
               <div className="text-center py-8 text-muted-foreground">
-                No comments yet. Be the first to share your thoughts!
+                <p>No comments yet. Be the first to share your thoughts!</p>
               </div>
             )}
           </CardContent>

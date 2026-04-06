@@ -21,9 +21,9 @@ export default function UserProfilePage({ params }: { params: Promise<{ username
         
         {/* Profile Header */}
         <div className="flex flex-col md:flex-row items-center md:items-start gap-6">
-          <Avatar className="h-32 w-32 border-4 border-background shadow-sm">
-             <UserAvatar user={{ name: user.username, image: null }} />
-          </Avatar>
+          <div className="h-32 w-32 border-4 border-background shadow-sm">
+            <UserAvatar user={{ name: user.username, image: null }} />
+          </div>
           
           <div className="space-y-2 text-center md:text-left flex-1 mt-4 md:mt-0">
             <h1 className="text-3xl font-bold tracking-tight">{user.username}</h1>
