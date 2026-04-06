@@ -2,7 +2,19 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/store/provider";
+import { Toaster } from "sonner";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 import "./globals.css";
+
+// Global error handler to prevent console errors
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (event) => {
+    // Prevent auth errors from logging to console
+    if (event.reason && event.reason.isAuthError) {
+      event.preventDefault();
+    }
+  });
+}
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -25,12 +37,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <Providers>
-          {children}
+          <AuthGuard>
+            {children}
+          </AuthGuard>
+          <Toaster />
         </Providers>
       </body>
     </html>
