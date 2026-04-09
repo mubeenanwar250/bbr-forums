@@ -6,8 +6,8 @@ import {
   User as FirebaseUser,
   getIdToken
 } from 'firebase/auth';
-import { doc, setDoc, getDoc, serverTimestamp, collection, query, where, getDocs } from 'firebase/firestore';
-import { auth, db } from '@/config/firebase';
+import { auth, rtdb } from '@/config/firebase';
+import { ref, set, get, child, update, remove } from 'firebase/database';
 import { User, UserRole } from '@/types';
 
 export interface SignupData {
@@ -30,11 +30,6 @@ export interface AuthTokens {
   email: string;
 }
 
-// Check if Firebase is properly configured
-const isFirebaseConfigured = () => {
-  const config = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
-  return Boolean(config && config !== "AIzaSyDemoKeyForDevelopment");
-};
 
 // Store tokens in localStorage
 const storeTokens = (tokens: AuthTokens) => {
@@ -75,36 +70,18 @@ const getStoredTokens = (): AuthTokens | null => {
   return null;
 };
 
-// Demo mode user storage
-interface DemoUser {
-  id: string;
-  name: string;
-  email: string;
-  password: string;
-  role: UserRole;
-  createdAt: string;
-}
-
-let demoUsers: DemoUser[] = [
-  { id: 'admin-1', name: 'Admin User', email: 'admin@forum.com', password: 'admin123', role: 'admin', createdAt: new Date().toISOString() },
-  { id: 'owner-1', name: 'Owner User', email: 'owner@forum.com', password: 'owner123', role: 'owner', createdAt: new Date().toISOString() },
-  { id: 'renter-1', name: 'Renter User', email: 'renter@forum.com', password: 'renter123', role: 'renter', createdAt: new Date().toISOString() },
-];
-
 // Firebase Auth Service
 export const authService = {
-  // Check if user already exists in Firestore
+  // Check if user already exists
   async checkUserExists(email: string): Promise<boolean> {
-    if (!isFirebaseConfigured()) {
-      // For demo mode, check demo users
-      return demoUsers.some(u => u.email === email);
-    }
-
     try {
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('email', '==', email));
-      const querySnapshot = await getDocs(q);
-      return !querySnapshot.empty;
+      const dbRef = ref(rtdb);
+      const snapshot = await get(child(dbRef, 'users'));
+      if (snapshot.exists()) {
+        const users = snapshot.val();
+        return Object.values(users).some((u: any) => u.email === email);
+      }
+      return false;
     } catch (error) {
       console.error('Error checking user existence:', error);
       return false;
@@ -113,48 +90,6 @@ export const authService = {
 
   // Signup with Firebase Auth
   async signup(data: SignupData): Promise<{ message: string }> {
-    if (!isFirebaseConfigured()) {
-      // For demo mode, use backend API
-      try {
-        const response = await fetch('http://localhost:5000/api/users/signup', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(data),
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-          throw new Error(result.error || 'Failed to signup');
-        }
-
-        // Store user data in localStorage for immediate use
-        const newUser = {
-          id: `demo-user-${Date.now()}`,
-          name: data.name,
-          email: data.email,
-          password: data.password, // Store password for demo validation
-          role: data.role,
-          createdAt: new Date().toISOString()
-        };
-
-        // Add to local demo users
-        const existingUserIndex = demoUsers.findIndex(u => u.email === data.email);
-        if (existingUserIndex >= 0) {
-          demoUsers[existingUserIndex] = newUser;
-        } else {
-          demoUsers.push(newUser);
-        }
-
-        return { message: result.message };
-      } catch (error: any) {
-        console.error('Demo signup error:', error);
-        throw new Error(error.message || 'Failed to signup');
-      }
-    }
-
     try {
       // Check if user already exists
       const userExists = await this.checkUserExists(data.email);
@@ -169,17 +104,19 @@ export const authService = {
         data.password
       );
 
-      // Store user data in Firestore
+      // Store user data in Realtime Database
+      const userRef = ref(rtdb, `users/${userCredential.user.uid}`);
       const userDoc = {
+        id: userCredential.user.uid,
         uid: userCredential.user.uid,
         name: data.name,
         email: data.email,
         role: data.role,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
       };
-
-      await setDoc(doc(db, 'users', userCredential.user.uid), userDoc);
+      
+      await set(userRef, userDoc);
 
       return { message: 'User created successfully' };
     } catch (error: any) {
@@ -199,77 +136,6 @@ export const authService = {
 
   // Login with Firebase Auth
   async login(data: LoginData): Promise<User> {
-    if (!isFirebaseConfigured()) {
-      // For demo mode, use backend API first, then fallback to local demo users
-      try {
-        const response = await fetch('http://localhost:5000/api/users/login', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(data),
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-          // Create a custom error that won't be logged to console
-          const error = new Error(result.error || 'Invalid credentials') as any;
-          error.status = response.status;
-          error.isAuthError = true;
-          throw error;
-        }
-
-        const user = result.user;
-        
-        // Store tokens
-        const tokens = {
-          token: `demo-token-${Date.now()}`,
-          userId: user.id,
-          role: user.role,
-          name: user.name,
-          email: user.email
-        };
-        
-        storeTokens(tokens);
-        return user;
-      } catch (error: any) {
-        // Only log to console if it's not a common auth error
-        if (!error.isAuthError && error.message !== 'Invalid credentials' && error.message !== 'User not found') {
-          console.error('Demo login error:', error);
-        }
-        
-        // Fallback to local demo users if it's a connection or real error
-        const user = demoUsers.find(u => u.email === data.email);
-        
-        if (!user) {
-          throw new Error('User not found');
-        }
-
-        // Check if password matches (for demo mode)
-        if (user.password !== data.password) {
-          throw new Error('Invalid credentials');
-        }
-
-        const tokens = {
-          token: `demo-token-${Date.now()}`,
-          userId: user.id,
-          role: user.role,
-          name: user.name,
-          email: user.email
-        };
-        
-        storeTokens(tokens);
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          createdAt: user.createdAt
-        };
-      }
-    }
-
     try {
       const userCredential = await signInWithEmailAndPassword(
         auth,
@@ -277,19 +143,39 @@ export const authService = {
         data.password
       );
 
-      // Get user data from Firestore
-      const userDoc = await getDoc(doc(db, 'users', userCredential.user.uid));
+      // Get user data from Realtime Database
+      const userRef = ref(rtdb, `users/${userCredential.user.uid}`);
+      const userSnapshot = await get(userRef);
       
-      if (!userDoc.exists()) {
-        throw new Error('User data not found');
+      let userData: any;
+
+      if (!userSnapshot.exists()) {
+        // User exists in Firebase Auth but not in RTDB (e.g. created via Firebase Console).
+        // Auto-create a profile so they can log in successfully.
+        const emailName = data.email.split('@')[0];
+        // Guess role from email prefix for convenience
+        let guessedRole: 'admin' | 'owner' | 'renter' = 'renter';
+        if (emailName.includes('admin')) guessedRole = 'admin';
+        else if (emailName.includes('owner')) guessedRole = 'owner';
+
+        userData = {
+          id: userCredential.user.uid,
+          uid: userCredential.user.uid,
+          name: emailName,
+          email: data.email,
+          role: guessedRole,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        await set(userRef, userData);
+      } else {
+        userData = userSnapshot.val();
       }
 
-      const userData = userDoc.data() as any;
-      
       // Get ID token
       const token = await getIdToken(userCredential.user);
       
-      // Store tokens
+      // Store tokens for persistence
       const tokens = {
         token,
         userId: userCredential.user.uid,
@@ -305,19 +191,17 @@ export const authService = {
         name: userData.name,
         email: userData.email,
         role: userData.role,
-        createdAt: userData.createdAt?.toDate()?.toISOString() || new Date().toISOString()
+        createdAt: userData.createdAt || new Date().toISOString()
       };
     } catch (error: any) {
       console.error('Login error:', error);
       
-      if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
-        throw new Error('Invalid credentials');
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+        throw new Error('Invalid email or password');
       } else if (error.code === 'auth/invalid-email') {
         throw new Error('Invalid email address');
       } else if (error.code === 'auth/user-disabled') {
         throw new Error('Account disabled');
-      } else if (error.code === 'auth/too-many-requests') {
-        throw new Error('Too many failed attempts. Try again later');
       }
       
       throw new Error(error.message || 'Failed to login');
@@ -326,39 +210,17 @@ export const authService = {
 
   // Logout
   async logout(): Promise<void> {
-    if (!isFirebaseConfigured()) {
-      // For demo mode, just clear tokens
-      clearTokens();
-      return;
-    }
-
     try {
       await signOut(auth);
       clearTokens();
     } catch (error: any) {
       console.error('Logout error:', error);
-      // Still clear tokens even if Firebase logout fails
       clearTokens();
     }
   },
 
-  // Get current user from Firebase Auth
+  // Get current session user
   async getCurrentUser(): Promise<User | null> {
-    if (!isFirebaseConfigured()) {
-      // For demo mode, check stored tokens
-      const tokens = getStoredTokens();
-      if (tokens) {
-        return {
-          id: tokens.userId,
-          name: tokens.name,
-          email: tokens.email,
-          role: tokens.role,
-          createdAt: new Date().toISOString()
-        };
-      }
-      return null;
-    }
-
     return new Promise((resolve) => {
       const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
         unsubscribe();
@@ -373,17 +235,32 @@ export const authService = {
           // Get fresh token
           const token = await getIdToken(firebaseUser, true);
           
-          const userDoc = await getDoc(doc(db, 'users', firebaseUser.uid));
+          // Get user data from Realtime Database
+          const userRef = ref(rtdb, `users/${firebaseUser.uid}`);
+          const userSnapshot = await get(userRef);
           
-          if (!userDoc.exists()) {
-            clearTokens();
-            resolve(null);
-            return;
+          let userData: any;
+          if (!userSnapshot.exists()) {
+            // Auto-create profile for users who exist in Auth but not in RTDB
+            const emailName = (firebaseUser.email || 'user').split('@')[0];
+            let guessedRole: 'admin' | 'owner' | 'renter' = 'renter';
+            if (emailName.includes('admin')) guessedRole = 'admin';
+            else if (emailName.includes('owner')) guessedRole = 'owner';
+            userData = {
+              id: firebaseUser.uid,
+              uid: firebaseUser.uid,
+              name: emailName,
+              email: firebaseUser.email || '',
+              role: guessedRole,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            };
+            await set(userRef, userData);
+          } else {
+            userData = userSnapshot.val();
           }
-
-          const userData = userDoc.data() as any;
           
-          // Store fresh tokens
+          // Update stored tokens
           const tokens = {
             token,
             userId: firebaseUser.uid,
@@ -398,7 +275,7 @@ export const authService = {
             name: userData.name,
             email: userData.email,
             role: userData.role,
-            createdAt: userData.createdAt?.toDate()?.toISOString() || new Date().toISOString()
+            createdAt: userData.createdAt || new Date().toISOString()
           });
         } catch (error) {
           console.error('Error getting user data:', error);
@@ -414,13 +291,8 @@ export const authService = {
     return getStoredTokens();
   },
 
-  // Auth state listener
+  // Auth state listener for UI components
   onAuthStateChanged: (callback: (user: User | null) => void) => {
-    if (!isFirebaseConfigured()) {
-      // For demo mode, just return null (no real-time updates)
-      return () => {};
-    }
-
     return onAuthStateChanged(auth, async (firebaseUser) => {
       if (!firebaseUser) {
         clearTokens();
@@ -429,22 +301,36 @@ export const authService = {
       }
 
       try {
-        const userDoc = await getDoc(doc(db, 'users', firebaseUser.uid));
+        const userRef = ref(rtdb, `users/${firebaseUser.uid}`);
+        const userSnapshot = await get(userRef);
         
-        if (!userDoc.exists()) {
-          clearTokens();
-          callback(null);
-          return;
+        let userData: any;
+        if (!userSnapshot.exists()) {
+          // Auto-create profile for users who exist in Auth but not in RTDB
+          const emailName = (firebaseUser.email || 'user').split('@')[0];
+          let guessedRole: 'admin' | 'owner' | 'renter' = 'renter';
+          if (emailName.includes('admin')) guessedRole = 'admin';
+          else if (emailName.includes('owner')) guessedRole = 'owner';
+          userData = {
+            id: firebaseUser.uid,
+            uid: firebaseUser.uid,
+            name: emailName,
+            email: firebaseUser.email || '',
+            role: guessedRole,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          };
+          await set(userRef, userData);
+        } else {
+          userData = userSnapshot.val();
         }
-
-        const userData = userDoc.data() as any;
         
         callback({
           id: firebaseUser.uid,
           name: userData.name,
           email: userData.email,
           role: userData.role,
-          createdAt: userData.createdAt?.toDate()?.toISOString() || new Date().toISOString()
+          createdAt: userData.createdAt || new Date().toISOString()
         });
       } catch (error) {
         console.error('Error in auth state listener:', error);

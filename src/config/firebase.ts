@@ -1,15 +1,18 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
+import { getDatabase } from 'firebase/database';
 
-// Your web app's Firebase configuration
+// Real Firebase configuration
 const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyDemoKeyForDevelopment",
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "forum-platform-demo.firebaseapp.com",
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "forum-platform-demo",
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "forum-platform-demo.appspot.com",
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "123456789",
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "1:123456789:web:abcdef123456789"
+  apiKey: "AIzaSyAwb-QY__lOIpndMo_uEzEajI6MiW1M7Wo",
+  authDomain: "forum-platform.firebaseapp.com",
+  databaseURL: "https://forum-platform-default-rtdb.firebaseio.com",
+  projectId: "forum-platform",
+  storageBucket: "forum-platform.firebasestorage.app",
+  messagingSenderId: "899947688987",
+  appId: "1:899947688987:web:31c931b60f37b43e43b4be",
+  measurementId: "G-PWFFS6LDYH"
 };
 
 // Initialize Firebase
@@ -18,5 +21,6 @@ const app = initializeApp(firebaseConfig);
 // Initialize Firebase services
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+export const rtdb = getDatabase(app);
 
 export default app;

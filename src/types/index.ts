@@ -31,6 +31,7 @@ export interface Forum {
   categoryCount?: number;
   likesCount: number;
   commentsCount: number;
+  repliesCount: number;
   isLiked?: boolean; // For current user
 }
 

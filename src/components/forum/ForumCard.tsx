@@ -5,12 +5,15 @@ import { Button } from "@/components/ui/button";
 import { useSelector, useDispatch } from "react-redux";
 import { RootState } from "@/store/store";
 import { Forum } from "@/types";
-import { useLikeForumMutation } from "@/features/forumsApi";
 import { toast } from "sonner";
+import { useEffect, useState } from "react";
+import { rtdb } from "@/config/firebase";
+import { ref, onValue, set, runTransaction } from "firebase/database";
 
 export function ForumCard({ forum }: { forum: Forum }) {
   const { user, isAuthenticated } = useSelector((state: RootState) => state.auth);
-  const [likeForum, { isLoading }] = useLikeForumMutation();
+  const [isLiking, setIsLiking] = useState(false);
+  const [isLikedByUser, setIsLikedByUser] = useState(false);
   const dispatch = useDispatch();
 
   const getRoleBadgeColor = (role: string) => {
@@ -26,20 +29,48 @@ export function ForumCard({ forum }: { forum: Forum }) {
     }
   };
 
+  // Real-time user like status
+  useEffect(() => {
+    if (!forum?.id || !user?.id) {
+      setIsLikedByUser(false);
+      return;
+    }
+    const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+    const unsub = onValue(userLikeRef, (snap) => {
+      setIsLikedByUser(snap.exists() && snap.val() === true);
+    });
+    return () => unsub();
+  }, [forum?.id, user?.id]);
+
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     
     if (!isAuthenticated) {
-      toast.error('Please login to like forums');
+      toast.error('Please login to like');
       return;
     }
 
+    if (!forum || !user) return;
+
+    setIsLiking(true);
     try {
-      await likeForum({ forumId: forum.id }).unwrap();
-      toast.success(forum.isLiked ? 'Forum unliked' : 'Forum liked');
+      const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+      const likesCountRef = ref(rtdb, `forums/${forum.id}/likesCount`);
+
+      if (isLikedByUser) {
+        await set(userLikeRef, null);
+        await runTransaction(likesCountRef, (current) => Math.max(0, (current || 0) - 1));
+        toast.info('Forum unliked');
+      } else {
+        await set(userLikeRef, true);
+        await runTransaction(likesCountRef, (current) => (current || 0) + 1);
+        toast.success('Forum liked');
+      }
     } catch (error: any) {
-      toast.error(error.message || 'Failed to like forum');
+      toast.error(error.message || 'Failed to update like');
+    } finally {
+      setIsLiking(false);
     }
   };
 
@@ -75,21 +106,23 @@ export function ForumCard({ forum }: { forum: Forum }) {
              <span className="sm:hidden">●</span>
           </div>
         </div>
-        <CardDescription className="text-muted-foreground text-sm line-clamp-2 min-h-[32px] sm:min-h-[40px]">
+        <CardDescription className="text-muted-foreground text-xs sm:text-sm line-clamp-2 min-h-[32px] sm:min-h-[40px]">
           {forum.description}
         </CardDescription>
         
         {/* Author Info */}
         {forum.authorName && (
-          <div className="flex flex-wrap items-center gap-1 sm:gap-2 mt-2">
-            <User className="h-3 w-3 text-muted-foreground flex-shrink-0" />
-            <span className="text-xs text-muted-foreground">Posted by {forum.authorName}</span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 mb-1">
+            <div className="flex items-center gap-1">
+              <User className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+              <span className="text-[10px] sm:text-xs text-muted-foreground"> {forum.authorName}</span>
+            </div>
             {forum.authorRole && (
-              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-xs font-medium ${getRoleBadgeColor(forum.authorRole)}`}>
+              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-xs font-medium ${getRoleBadgeColor(forum.authorRole)}`}>
                 {forum.authorRole}
               </span>
             )}
-            <span className="text-xs text-muted-foreground">
+            <span className="text-[10px] sm:text-xs text-muted-foreground">
               {new Date(forum.createdAt).toLocaleDateString()}
             </span>
           </div>
@@ -97,40 +130,44 @@ export function ForumCard({ forum }: { forum: Forum }) {
       </CardHeader>
       
       <CardContent className="mt-auto pt-3 sm:pt-4 pb-3 sm:pb-4 px-4 sm:px-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-border/40 pt-3 sm:pt-4">
-          <div className="flex items-center justify-between sm:justify-start gap-3 sm:gap-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-t border-border/40 pt-4">
+          <div className="flex items-center justify-between md:justify-start gap-4">
             {/* Like Button */}
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               onClick={handleLike}
-              disabled={!isAuthenticated || isLoading}
-              className={`flex items-center gap-1 text-xs h-8 px-2 ${
-                forum.isLiked 
-                  ? 'text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300' 
-                  : 'text-muted-foreground hover:text-foreground'
+              disabled={!isAuthenticated || isLiking}
+              className={`flex items-center gap-2 h-8 px-2 sm:px-3 transition-all ${
+                isLikedByUser 
+                  ? "bg-orange-50 border-orange-200 text-orange-600 dark:bg-orange-950/30 dark:border-orange-800 dark:text-orange-400" 
+                  : "hover:bg-accent hover:text-accent-foreground"
               }`}
             >
-              <Heart className={`h-3 w-3 sm:h-4 sm:w-4 ${forum.isLiked ? 'fill-current' : ''} ${isLoading ? 'animate-pulse' : ''}`} />
-              <span className="text-xs">{forum.likesCount || 0}</span>
+              <Heart 
+                className={`h-3.5 w-3.5 sm:h-4 sm:w-4 transition-transform active:scale-125 ${isLikedByUser ? 'fill-current' : ''} ${isLiking ? 'animate-pulse' : ''}`} 
+              />
+              <span className="text-[10px] sm:text-xs font-semibold">{forum.likesCount || 0}</span>
             </Button>
             
-            {/* Comments Count */}
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <MessageCircle className="h-3 w-3 sm:h-4 sm:w-4" />
-              <span className="text-xs">{forum.commentsCount || 0}</span>
-            </div>
-            
-            {/* Categories */}
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <MessageSquare className="h-3 w-3 sm:h-4 sm:w-4" />
-              <span className="text-xs">{forum.categoryCount || 0}</span>
+            <div className="flex items-center gap-3 sm:gap-4">
+              {/* Comments Count */}
+              <div className="flex items-center gap-1 text-[10px] sm:text-xs text-muted-foreground bg-muted/30 px-2 py-1 rounded-md border border-border/20">
+                <MessageCircle className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                <span className="font-medium">{forum.commentsCount || 0}</span>
+              </div>
+              
+              {/* Replies Count */}
+              <div className="flex items-center gap-1 text-[10px] sm:text-xs text-muted-foreground bg-muted/30 px-2 py-1 rounded-md border border-border/20">
+                <MessageSquare className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                <span className="font-medium">{forum.repliesCount || 0}</span>
+              </div>
             </div>
           </div>
           
           <Link 
             href={`/forums/${forum.slug || forum.id}`} 
-            className="text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground px-3 sm:px-4 py-2 rounded transition-colors text-center"
+            className="text-[11px] sm:text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded transition-colors text-center w-full md:w-auto"
             style={{backgroundColor:"#ddb467"}}
           >
             View Forum

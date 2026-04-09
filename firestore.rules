@@ -1,140 +1,39 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Users collection rules
+    // Users collection (Minimal rules for now)
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      allow read: if request.auth != null && 
-        resource.data.role in ['admin', 'owner', 'renter'];
+      allow read, write: if true;
     }
-    
-    // Forums collection rules
+
+    // Forums collection rules (For top-level metadata if needed)
     match /forums/{forumId} {
-      // Read rules
-      allow read: if request.auth != null && (
-        // Admin can read all forums
-        resource.data.role == 'admin' ||
-        // Users can read their own forums
-        resource.data.createdBy == request.auth.uid ||
-        // Users can read public forums (if isPublic field exists)
-        (resource.data.keys().hasAll(['isPublic']) && resource.data.isPublic == true)
-      );
-      
-      // Create rules
-      allow create: if request.auth != null && 
-        request.auth.uid == request.resource.data.createdBy &&
-        request.resource.data.role in ['admin', 'owner', 'renter'];
-      
-      // Update rules
-      allow update: if request.auth != null && (
-        // Admin can update any forum
-        resource.data.role == 'admin' ||
-        // Users can update their own forums
-        resource.data.createdBy == request.auth.uid
-      ) && 
-        request.resource.data.role in ['admin', 'owner', 'renter'];
-      
-      // Delete rules
-      allow delete: if request.auth != null && (
-        // Admin can delete any forum
-        resource.data.role == 'admin' ||
-        // Users can delete their own forums
-        resource.data.createdBy == request.auth.uid
-      );
+      allow read, write: if true;
     }
     
     // Comments collection rules
     match /forums/{forumId}/comments/{commentId} {
-      // Read rules
-      allow read: if request.auth != null && (
-        // Admin can read all comments
-        resource.data.role == 'admin' ||
-        // Users can read comments on their own forums
-        request.auth.uid == resource.data.createdBy ||
-        // Users can read comments on forums they have access to
-        exists(/databases/$(database)/documents/forums/$(forumId)) && (
-          get(/databases/$(database)/documents/forums/$(forumId)).data.role == 'admin' ||
-          get(/databases/$(database)/documents/forums/$(forumId)).data.createdBy == request.auth.uid
-        )
-      );
-      
-      // Create rules
-      allow create: if request.auth != null && 
-        request.auth.uid == request.resource.data.userId &&
-        request.resource.data.forumId == forumId;
-      
-      // Update rules
-      allow update: if request.auth != null && (
-        // Admin can update any comment
-        resource.data.role == 'admin' ||
-        // Users can update their own comments
-        request.auth.uid == resource.data.userId
-      );
-      
-      // Delete rules
-      allow delete: if request.auth != null && (
-        // Admin can delete any comment
-        resource.data.role == 'admin' ||
-        // Users can delete their own comments
-        request.auth.uid == resource.data.userId
-      );
-    }
-    
-    // Likes collection rules
-    match /likes/{likeId} {
-      // Read rules
-      allow read: if request.auth != null && 
-        request.auth.uid == resource.data.userId;
-      
-      // Create rules
-      allow create: if request.auth != null && 
-        request.auth.uid == request.resource.data.userId;
-      
-      // Update rules
-      allow update: if request.auth != null && 
-        request.auth.uid == resource.data.userId;
-      
-      // Delete rules
-      allow delete: if request.auth != null && 
-        request.auth.uid == resource.data.userId;
+      allow read, write: if true;
     }
     
     // Replies collection rules (nested under comments)
     match /forums/{forumId}/comments/{commentId}/replies/{replyId} {
-      // Read rules
-      allow read: if request.auth != null && (
-        // Admin can read all replies
-        resource.data.role == 'admin' ||
-        // Users can read replies on their own comments
-        request.auth.uid == resource.data.userId ||
-        // Users can read replies on comments they have access to
-        exists(/databases/$(database)/documents/forums/$(forumId)/comments/$(commentId)) && (
-          get(/databases/$(database)/documents/forums/$(forumId)/comments/$(commentId)).data.role == 'admin' ||
-          get(/databases/$(database)/documents/forums/$(forumId)/comments/$(commentId)).data.userId == request.auth.uid
-        )
-      );
-      
-      // Create rules
-      allow create: if request.auth != null && 
-        request.auth.uid == request.resource.data.userId &&
-        request.resource.data.commentId == commentId &&
-        request.resource.data.forumId == forumId;
-      
-      // Update rules
-      allow update: if request.auth != null && (
-        // Admin can update any reply
-        resource.data.role == 'admin' ||
-        // Users can update their own replies
-        request.auth.uid == resource.data.userId
-      );
-      
-      // Delete rules
-      allow delete: if request.auth != null && (
-        // Admin can delete any reply
-        resource.data.role == 'admin' ||
-        // Users can delete their own replies
-        request.auth.uid == resource.data.userId
-      );
+      allow read, write: if true;
+    }
+
+    // Threads collection rules
+    match /threads/{threadId} {
+      allow read, write: if true;
+    }
+
+    // Thread Replies collection rules
+    match /threads/{threadId}/replies/{replyId} {
+      allow read, write: if true;
+    }
+    
+    // Likes collection rules
+    match /likes/{likeId} {
+      allow read, write: if true;
     }
     
     // Deny all other reads/writes

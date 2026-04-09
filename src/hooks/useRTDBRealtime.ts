@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react';
+import { ref, onValue, off, DataSnapshot } from 'firebase/database';
+import { rtdb } from '@/config/firebase';
+
+export function useRTDBRealtime<T = any>(
+  path: string,
+  options: { 
+    transform?: (snapshot: DataSnapshot) => T[], 
+    isList?: boolean 
+  } = { isList: true }
+) {
+  const [data, setData] = useState<T | T[] | null>(options.isList ? [] : null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+
+  useEffect(() => {
+    if (!path) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const dbRef = ref(rtdb, path);
+
+    const unsubscribe = onValue(
+      dbRef,
+      (snapshot) => {
+        if (!options.isList) {
+          setData(snapshot.val() as T);
+          setLoading(false);
+          return;
+        }
+
+        let items: T[] = [];
+        if (options.transform) {
+          items = options.transform(snapshot);
+        } else {
+          snapshot.forEach((child) => {
+            items.push({
+              id: child.key,
+              ...(child.val() as any),
+            } as T);
+          });
+        }
+        
+        const getTime = (val: any) => {
+          if (!val) return 0;
+          if (typeof val === 'number') return val;
+          if (typeof val === 'string') return new Date(val).getTime();
+          if (typeof val === 'object') {
+            // Check for serverTimestamp placeholder { ".sv": "timestamp" }
+            if (val['.sv'] === 'timestamp') return Date.now();
+            return Date.now(); // Fallback for any other object
+          }
+          return 0;
+        };
+        
+        // Sort by createdAt ASC by default if not transformed
+        if (!options.transform) {
+          items.sort((a: any, b: any) => getTime(a.createdAt) - getTime(b.createdAt));
+        }
+
+        setData(items);
+        setLoading(false);
+      },
+      (err) => {
+        console.error(`RTDB error in ${path}:`, err);
+        setError(err);
+        setLoading(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [path]);
+
+  return { data, loading, error };
+}

@@ -6,7 +6,11 @@ import { useEffect, useState } from "react";
 import { RootState, AppDispatch } from "@/store/store";
 import { useDispatch } from "react-redux";
 import MainLayout from "@/components/layout/MainLayout";
-import { useGetForumsQuery, useDeleteForumMutation } from "@/features/forumsApi";
+import { useRTDBRealtime } from "@/hooks/useRTDBRealtime";
+import { rtdb } from "@/config/firebase";
+import { ref, remove } from "firebase/database";
+import { toast } from "sonner";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CreateForumDialog } from "@/components/admin/CreateForumDialog";
 import { EditForumDialog } from "@/components/admin/EditForumDialog";
@@ -25,17 +29,12 @@ export default function RenterDashboard() {
   const router = useRouter();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   
-  const { data: forums, isLoading, error } = useGetForumsQuery(
-    isAuthenticated && user ? { userId: user.id, userRole: user.role } : undefined
-  );
-  const [deleteForum] = useDeleteForumMutation();
+  const { data: allForums, loading: isLoading, error } = useRTDBRealtime<Forum>('forums');
 
-  // Redirect if not authenticated or not a renter
-  useEffect(() => {
-    if (!isAuthenticated || user?.role !== 'renter') {
-      router.push('/login');
-    }
-  }, [isAuthenticated, user, router]);
+  // Filter forums to only show the ones created by this renter
+  const forums = Array.isArray(allForums) ? (allForums as Forum[]).filter((f: Forum) => f.createdBy === user?.id) : [];
+
+
 
   // Enhanced error handling
   useEffect(() => {
@@ -47,25 +46,24 @@ export default function RenterDashboard() {
 
   // Calculate statistics
   const stats = {
-    totalForums: forums?.length || 0,
-    totalLikes: forums?.reduce((sum, forum) => sum + (forum.likesCount || 0), 0) || 0,
-    totalComments: forums?.reduce((sum, forum) => sum + (forum.commentsCount || 0), 0) || 0,
-    avgLikes: forums?.length ? Math.round((forums.reduce((sum, forum) => sum + (forum.likesCount || 0), 0) / forums.length) * 10) / 10 : 0,
+    totalForums: forums.length,
+    totalLikes: forums.reduce((sum: number, forum: Forum) => sum + (forum.likesCount || 0), 0),
+    totalComments: forums.reduce((sum: number, forum: Forum) => sum + (forum.commentsCount || 0), 0),
+    avgLikes: forums.length ? Math.round((forums.reduce((sum: number, forum: Forum) => sum + (forum.likesCount || 0), 0) / forums.length) * 10) / 10 : 0,
   };
 
   const handleDelete = async (forum: Forum) => {
     if (window.confirm(`Are you sure you want to delete "${forum.title}"?`)) {
       try {
-        await deleteForum({ 
-          id: forum.id, 
-          userId: user!.id, 
-          userRole: user!.role 
-        }).unwrap();
+        await remove(ref(rtdb, `forums/${forum.id}`));
+        toast.success("Forum deleted successfully.");
       } catch (error) {
         console.error('Failed to delete forum:', error);
+        toast.error("Failed to delete forum.");
       }
     }
   };
+
 
   if (!isAuthenticated || user?.role !== 'renter') {
     return (
@@ -75,38 +73,6 @@ export default function RenterDashboard() {
     );
   }
 
-  if (isLoading) {
-    return (
-      <MainLayout>
-        <div className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i}>
-                <CardHeader className="pb-2">
-                  <Skeleton className="h-4 w-20" />
-                </CardHeader>
-                <CardContent>
-                  <Skeleton className="h-8 w-12" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          <Card>
-            <CardHeader>
-              <Skeleton className="h-6 w-32" />
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full" />
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </MainLayout>
-    );
-  }
 
   if (error) {
     return (
@@ -125,7 +91,8 @@ export default function RenterDashboard() {
   }
 
   return (
-    <AuthGuard>
+    <AuthGuard allowedRoles={['renter']}>
+
       <MainLayout>
         <div className="space-y-6">
           <div>
@@ -206,14 +173,14 @@ export default function RenterDashboard() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {forums?.length === 0 ? (
+                    {forums.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={6} className="text-center h-24 text-muted-foreground">
                           No forums found. Create your first forum to get started!
                         </TableCell>
                       </TableRow>
                     ) : (
-                      forums?.map((forum) => (
+                      forums.map((forum: Forum) => (
                         <TableRow key={forum.id}>
                           <TableCell className="font-medium">{forum.title}</TableCell>
                           <TableCell className="text-muted-foreground max-w-xs truncate">
@@ -261,40 +228,7 @@ export default function RenterDashboard() {
             </CardContent>
           </Card>
 
-          {/* Renter Information */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Renter Information</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="flex items-center gap-2">
-                  <Users className="h-5 w-5 text-muted-foreground" />
-                  <div>
-                    <h4 className="font-medium">Limited Permissions</h4>
-                    <p className="text-sm text-muted-foreground">
-                      As a Renter, you can create and manage your own forums, but have limited access to other users' content.
-                    </p>
-                  </div>
-                </div>
-                
-                <div className="grid gap-4 md:grid-cols-2">
-                  <Button className="h-16 flex flex-col items-center justify-center gap-2" asChild>
-                    <Link href="/forums">
-                      <MessageSquare className="h-6 w-6" />
-                      <span>Browse Forums</span>
-                    </Link>
-                  </Button>
-                  <Button variant="outline" className="h-16 flex flex-col items-center justify-center gap-2" asChild>
-                    <Link href="/signup">
-                      <Plus className="h-6 w-6" />
-                      <span>Invite Renter</span>
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+
         </div>
         
         <CreateForumDialog 

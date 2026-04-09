@@ -54,7 +54,12 @@ export function Navbar() {
             <Link href="/forums" className="transition-colors hover:text-primary text-muted-foreground dark:text-white/80">Forums</Link>
           )}
           {isAuthenticated && (
-            <Link href="/admin" className="transition-colors hover:text-primary text-muted-foreground dark:text-white/80">Dashboard</Link>
+            <Link 
+              href={`/${user?.role === 'owner' ? 'owner' : user?.role === 'renter' ? 'renter' : 'admin'}`} 
+              className="transition-colors hover:text-primary text-muted-foreground dark:text-white/80"
+            >
+              Dashboard
+            </Link>
           )}
         </div>
 
@@ -138,7 +143,7 @@ export function Navbar() {
               )}
               {isAuthenticated && (
                 <Link 
-                  href="/admin" 
+                  href={`/${user?.role === 'owner' ? 'owner' : user?.role === 'renter' ? 'renter' : 'admin'}`} 
                   className="transition-colors hover:text-primary text-muted-foreground dark:text-white/80 py-2"
                   onClick={() => setIsMobileMenuOpen(false)}
                 >

@@ -24,7 +24,11 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useUpdateForumMutation, useGetForumByIdQuery } from "@/features/forumsApi";
+
+// Import RTDB utilities
+import { rtdb } from "@/config/firebase";
+import { ref, update } from "firebase/database";
+import { Forum } from "@/types";
 import { Edit } from "lucide-react";
 
 const forumSchema = z.object({
@@ -44,7 +48,7 @@ interface EditForumDialogProps {
 
 export function EditForumDialog({ forumId, forumTitle, forumSlug, forumDescription }: EditForumDialogProps) {
   const [open, setOpen] = useState(false);
-  const [updateForum, { isLoading }] = useUpdateForumMutation();
+  const [isLoading, setIsLoading] = useState(false);
 
   const form = useForm<ForumFormValues>({
     resolver: zodResolver(forumSchema),
@@ -74,36 +78,33 @@ export function EditForumDialog({ forumId, forumTitle, forumSlug, forumDescripti
 
   const onSubmit = async (data: ForumFormValues) => {
     try {
-      console.log("Updating forum:", forumId, "with data:", data);
-      const result = await updateForum({
-        id: forumId,
-        body: data,
-      }).unwrap();
-      
-      console.log("Forum updated successfully:", result);
+      setIsLoading(true);
+      console.log("Updating forum in RTDB:", forumId, "with data:", data);
+
+      const forumRef = ref(rtdb, `forums/${forumId}`);
+      await update(forumRef, {
+        title: data.title,
+        description: data.description,
+        slug: data.slug,
+      });
+
+      console.log("Forum updated successfully in RTDB");
       setOpen(false);
-      
-      // Show success message
-      alert("Forum updated successfully!");
+
+      // Removed alert as per previous CreateDialog refactor
     } catch (error: any) {
       console.error("Failed to update forum:", error);
-      console.error("Error details:", {
-        message: error.message,
-        status: error.status,
-        data: error.data
-      });
-      
-      // Show user-friendly error message
-      const errorMessage = error.data?.error || error.message || "Failed to update forum. Please try again.";
-      alert(`Error: ${errorMessage}`);
+      alert(`Error: ${error.message || "Failed to update forum. Please try again."}`);
+    } finally {
+      setIsLoading(false);
     }
   };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button 
-          variant="outline" 
+        <Button
+          variant="outline"
           size="sm"
           className="h-8 w-8 p-0 hover:bg-primary hover:text-primary-foreground transition-colors"
           onClick={handleDialogTrigger}
@@ -161,7 +162,7 @@ export function EditForumDialog({ forumId, forumTitle, forumSlug, forumDescripti
               )}
             />
             <div className="flex justify-end pt-4">
-              <Button type="submit" disabled={isLoading}>
+              <Button type="submit" disabled={isLoading} style={{ backgroundColor: "#ddb467" }}>
                 {isLoading ? "Updating..." : "Update Forum"}
               </Button>
             </div>

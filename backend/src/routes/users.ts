@@ -1,102 +1,61 @@
 import { Router } from 'express';
-import { authMiddleware, roleMiddleware, AuthenticatedRequest, addUser } from '../middleware/auth';
+import { authMiddleware, roleMiddleware, AuthenticatedRequest } from '../middleware/auth';
+import { adminAuth } from '../config/firebase';
 
 const router = Router();
 
 // POST signup - create new user
-router.post('/signup', (req, res) => {
-  try {
-    const { name, email, password, role } = req.body;
-
-    // Validate required fields
-    if (!name || !email || !password || !role) {
-      return res.status(400).json({ error: 'All fields are required' });
-    }
-
-    // Validate role
-    if (!['admin', 'owner', 'renter'].includes(role)) {
-      return res.status(400).json({ error: 'Invalid role' });
-    }
-
-    // Create new user
-    const newUser = {
-      id: `user-${Date.now()}`,
-      name,
-      email,
-      password,
-      role: role as 'admin' | 'owner' | 'renter'
-    };
-
-    // Add user to database
-    const addedUser = addUser(newUser);
-
-    // Return user without password
-    const { password: _password, ...userWithoutPassword } = addedUser as any;
-    
-    res.status(201).json({ 
-      message: 'User created successfully',
-      user: userWithoutPassword
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
+router.post('/signup', async (req, res) => {
+  // Logic here (if needed, but frontend currently handles signup)
+  res.status(501).json({ error: 'Signup via backend not implemented yet' });
 });
 
 // POST login - authenticate user
-router.post('/login', (req, res) => {
-  try {
-    const { email, password } = req.body;
-
-    // Validate required fields
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
-    }
-
-    // Import validateUser function
-    const { validateUser } = require('../middleware/auth');
-    const user = validateUser(email, password);
-
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    // Return user without password
-    const { password: _password, ...userWithoutPassword } = user as any;
-    
-    res.json({ 
-      message: 'Login successful',
-      user: userWithoutPassword
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
+router.post('/login', async (req, res) => {
+   // Logic here (if needed, but frontend currently handles login)
+   res.status(501).json({ error: 'Login via backend not implemented yet' });
 });
 
 // GET all users - admin only
-router.get('/', authMiddleware, roleMiddleware(['admin']), (req: AuthenticatedRequest, res) => {
+router.get('/', authMiddleware, roleMiddleware(['admin']), async (req: AuthenticatedRequest, res) => {
   try {
-    const { getAllUsers } = require('../middleware/auth');
-    const users = getAllUsers();
-    
-    // Remove passwords from response
-    const usersWithoutPasswords = users.map((user: any) => {
-      const { password: _password, ...userWithoutPassword } = user;
-      return userWithoutPassword;
-    });
-    
-    res.json(usersWithoutPasswords);
+    const listUsersResult = await adminAuth.listUsers();
+    res.json(listUsersResult.users);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// Legacy endpoints for compatibility
-router.get('/:id', (req, res) => {
-  res.json({ id: req.params.id, username: 'john_doe', posts: 15, reputation: 100 });
-});
-
-router.put('/:id', (req, res) => {
-  res.json({ id: req.params.id, ...req.body });
+// DELETE user - admin only
+router.delete('/:id', authMiddleware, roleMiddleware(['admin']), async (req: AuthenticatedRequest, res) => {
+  try {
+    const { id } = req.params;
+    
+    // Ensure id is a string (TypeScript fix)
+    const userId = Array.isArray(id) ? id[0] : id;
+    
+    // Prevent admin from deleting themselves
+    if (req.user && req.user.id === userId) {
+      return res.status(400).json({ error: 'You cannot delete your own account' });
+    }
+    
+    try {
+      // Delete from Firebase Authentication
+      await adminAuth.deleteUser(userId);
+      console.log(`Successfully deleted user ${userId} from Firebase Auth`);
+    } catch (authError: any) {
+      // If user doesn't exist in Auth, we might still want to proceed if they exist in DB
+      console.warn(`Warning: Could not delete user ${userId} from Firebase Auth:`, authError.message);
+      if (authError.code !== 'auth/user-not-found') {
+          return res.status(500).json({ error: `Failed to delete from Auth: ${authError.message}` });
+      }
+    }
+    
+    res.json({ message: 'User deleted from Authentication successfully' });
+  } catch (error: any) {
+    console.error('API Error deleting user:', error);
+    res.status(500).json({ error: error.message });
+  }
 });
 
 export default router;

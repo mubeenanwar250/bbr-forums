@@ -2,15 +2,14 @@ import { Request, Response, NextFunction } from 'express';
 
 // Mock user database - in real app, this would come from database
 // This will be populated with users from the frontend
-let users: Array<{ id: string; name: string; email: string; password: string; role: 'admin' | 'owner' | 'renter' }> = [
-  { id: 'admin-1', name: 'Admin User', email: 'admin@forum.com', password: 'admin123', role: 'admin' },
-  { id: 'owner-1', name: 'Owner User', email: 'owner@forum.com', password: 'owner123', role: 'owner' },
-  { id: 'renter-1', name: 'Renter User', email: 'renter@forum.com', password: 'renter123', role: 'renter' },
-  { id: 'demo-user-1773769732896', name: 'Demo User', email: 'demo@forum.com', password: 'demo123', role: 'owner' },
+let users: Array<{ id: string; name: string; email: string; password: string; role: 'admin' | 'owner' | 'renter'; createdAt: string }> = [
+  { id: 'admin-1', name: 'Admin User', email: 'admin@forum.com', password: 'admin123', role: 'admin', createdAt: '2023-01-01T00:00:00.000Z' },
+  { id: 'owner-1', name: 'Owner User', email: 'owner@forum.com', password: 'owner123', role: 'owner', createdAt: '2023-02-15T00:00:00.000Z' },
+  { id: 'renter-1', name: 'Renter User', email: 'renter@forum.com', password: 'renter123', role: 'renter', createdAt: '2023-03-20T00:00:00.000Z' },
 ];
 
 // Function to add a new user (called from signup)
-export const addUser = (user: { id: string; name: string; email: string; password: string; role: 'admin' | 'owner' | 'renter' }) => {
+export const addUser = (user: { id: string; name: string; email: string; password: string; role: 'admin' | 'owner' | 'renter'; createdAt: string }) => {
   // Check if user already exists
   const existingUser = users.find(u => u.email === user.email);
   if (!existingUser) {
@@ -33,6 +32,13 @@ export const getAllUsers = () => {
   return users;
 };
 
+// Function to delete a user (admin only)
+export const deleteUser = (id: string) => {
+  const initialLength = users.length;
+  users = users.filter(u => u.id !== id);
+  return users.length < initialLength;
+};
+
 export interface AuthenticatedRequest extends Request {
   user?: {
     id: string;
@@ -45,6 +51,8 @@ export interface AuthenticatedRequest extends Request {
 // Authentication middleware
 export const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
+  
+  // Extract user identity from headers (sent by frontend after Firebase verification)
   const userId = Array.isArray(req.headers['x-user-id']) 
     ? req.headers['x-user-id'][0] 
     : req.headers['x-user-id'] as string;
@@ -58,48 +66,36 @@ export const authMiddleware = (req: AuthenticatedRequest, res: Response, next: N
     ? req.headers['x-user-email'][0] 
     : req.headers['x-user-email'] as string;
 
-  // For demo purposes, if no auth headers are provided, use a default user
-  if (!userId || !userRole) {
-    console.log('No auth headers provided, using default demo user');
-    const defaultUser = {
-      id: 'demo-user-1773769732896',
-      name: 'Demo User',
-      email: 'demo@forum.com',
-      role: 'owner' as 'admin' | 'owner' | 'renter',
+  // If we have an authenticated user ID and role from headers, trust them (production sync mode)
+  if (userId && userRole) {
+    req.user = {
+      id: userId,
+      name: userName || 'User',
+      email: userEmail || '',
+      role: userRole as 'admin' | 'owner' | 'renter',
     };
-    req.user = defaultUser;
     return next();
   }
 
-  // For Firebase token verification (in production)
+  // Fallback for local demo users (legacy / Bearer token)
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.substring(7);
-    
-    // In production, verify Firebase token here
-    // For demo mode, we'll accept any token format
-    if (token.startsWith('demo-token-') || token.startsWith('eyJ')) {
-      // Token is valid for demo purposes
-    } else {
-      console.log('Invalid token format for demo mode');
+    if (token.startsWith('demo-token-')) {
+       const user = users.find(u => u.id === token.replace('demo-token-', ''));
+       if (user) {
+         req.user = {
+           id: user.id,
+           name: user.name,
+           email: user.email,
+           role: user.role as 'admin' | 'owner' | 'renter',
+         };
+         return next();
+       }
     }
   }
 
-  // Find user in mock database
-  const user = users.find(u => u.id === userId && u.role === userRole);
-  
-  if (!user) {
-    // User not found - return error instead of creating dynamic user
-    console.log('User not found:', { userId, userRole, userName, userEmail });
-    return res.status(401).json({ error: 'Invalid user credentials' });
-  }
-
-  req.user = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role as 'admin' | 'owner' | 'renter',
-    };
-  next();
+  // If no auth headers and no valid token, return 401
+  return res.status(401).json({ error: 'Authentication required. Please login.' });
 };
 
 // Role-based access control middleware

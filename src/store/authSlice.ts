@@ -5,7 +5,7 @@ import { authService, LoginData, SignupData } from '@/services/authService';
 const initialState: AuthState = {
   user: null,
   isAuthenticated: false,
-  isLoading: false,
+  isLoading: true, // Start as true to wait for initialization
   error: null,
 };
 
@@ -77,6 +77,7 @@ const authSlice = createSlice({
     setUser: (state, action: PayloadAction<User>) => {
       state.user = action.payload;
       state.isAuthenticated = true;
+      state.isLoading = false; // Auth check complete
       state.error = null;
     },
     clearError: (state) => {
@@ -88,7 +89,7 @@ const authSlice = createSlice({
     clearUser: (state) => {
       state.user = null;
       state.isAuthenticated = false;
-      state.isLoading = false;
+      state.isLoading = false; // Auth check complete (even if failed)
       state.error = null;
     },
   },

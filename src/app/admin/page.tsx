@@ -5,49 +5,85 @@ import { RootState, AppDispatch } from "@/store/store";
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 import MainLayout from "@/components/layout/MainLayout";
-import { useGetForumsQuery, useGetUsersQuery, useDeleteForumMutation, useUpdateForumMutation } from "@/features/forumsApi";
+import { rtdb } from "@/config/firebase";
+import { ref, remove } from "firebase/database";
+import { useRTDBRealtime } from "@/hooks/useRTDBRealtime";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CreateForumDialog } from "@/components/admin/CreateForumDialog";
 import { EditForumDialog } from "@/components/admin/EditForumDialog";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Trash2, Edit, Users, MessageSquare, Eye } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Forum } from "@/types";
+import { Forum, User } from "@/types";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 
 export default function AdminPage() {
-  const dispatch = useDispatch<AppDispatch>();
   const { user } = useSelector((state: RootState) => state.auth);
   
-  const { data: forums, isLoading: forumsLoading, error: forumsError } = useGetForumsQuery();
-  const { data: users, isLoading: usersLoading } = useGetUsersQuery();
-  const [deleteForum] = useDeleteForumMutation();
-  const [updateForum] = useUpdateForumMutation();
+  const { data: forums, loading: forumsLoading, error: forumsError } = useRTDBRealtime<Forum>('forums');
+  const { data: users, loading: usersLoading } = useRTDBRealtime<User>('users');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+
+  // Filter out any invalid forum objects (like those missing IDs)
+  const validForums = Array.isArray(forums) ? forums as Forum[] : [];
 
   // Calculate statistics
   const stats = {
-    totalForums: forums?.length || 0,
-    ownerForums: forums?.filter(f => f.authorRole === 'owner').length || 0,
-    renterForums: forums?.filter(f => f.authorRole === 'renter').length || 0,
-    adminForums: forums?.filter(f => f.authorRole === 'admin').length || 0,
+    totalForums: validForums.length,
+    ownerForums: validForums.filter(f => f.authorRole === 'owner').length,
+    renterForums: validForums.filter(f => f.authorRole === 'renter').length,
+    adminForums: validForums.filter(f => f.authorRole === 'admin').length,
     totalUsers: users?.length || 0,
+  };
+
+  const handleDeleteUser = async (userId: string, userName: string) => {
+    if (userId === user?.id) {
+      toast.error("You cannot delete your own account.");
+      return;
+    }
+
+    if (window.confirm(`Are you sure you want to delete user "${userName}"? This will permanently remove their access and profile.`)) {
+      try {
+        // 1. Delete from Firebase Authentication via Next.js API route
+        const response = await fetch(`/api/admin/delete-user/${userId}`, {
+          method: 'DELETE',
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || 'Failed to delete user from Authentication');
+        }
+
+        console.log('Auth deletion result:', data.message);
+
+        // 2. Delete from Realtime Database
+        const userRef = ref(rtdb, `users/${userId}`);
+        await remove(userRef);
+        
+        toast.success(`User "${userName}" has been completely removed.`);
+      } catch (error: any) {
+        console.error('Failed to delete user:', error);
+        toast.error(`Error: ${error.message}`);
+      }
+    }
   };
 
   const handleDelete = async (forum: Forum) => {
     if (window.confirm(`Are you sure you want to delete "${forum.title}"?`)) {
       try {
-        await deleteForum({ 
-          id: forum.id, 
-          userId: user!.id, 
-          userRole: user!.role 
-        }).unwrap();
-        // Success message will be handled by the mutation
+        const forumRef = ref(rtdb, `forums/${forum.id}`);
+        await remove(forumRef);
+        
+        // Also cleanup comments/replies/likes for this forum if you want consistency 
+        // (already implemented in forum page delete actions)
+        
+        console.log('Forum deleted successfully from RTDB');
       } catch (error: any) {
         console.error('Failed to delete forum:', error);
-        // You can add toast notification here if needed
         alert('Failed to delete forum. Please try again.');
       }
     }
@@ -98,8 +134,8 @@ export default function AdminPage() {
           <div className="text-center py-8">
             <p className="text-destructive mb-2 text-lg">Error loading forums</p>
             <p className="text-sm text-muted-foreground mb-4">
-              {typeof forumsError === 'object' && 'error' in forumsError 
-                ? forumsError.error 
+              {forumsError && typeof forumsError === 'object' && 'message' in (forumsError as any)
+                ? String((forumsError as any).message)
                 : 'Unable to connect to server. Please check your internet connection.'}
             </p>
             <Button onClick={() => window.location.reload()} variant="outline">
@@ -112,7 +148,8 @@ export default function AdminPage() {
   }
 
   return (
-    <AuthGuard>
+    <AuthGuard allowedRoles={['admin']}>
+
       <MainLayout>
         <div className="space-y-6">
           <div>
@@ -188,14 +225,14 @@ export default function AdminPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {forums?.length === 0 ? (
+                    {validForums.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={5} className="text-center h-24 text-muted-foreground">
                           No forums found.
                         </TableCell>
                       </TableRow>
                     ) : (
-                      forums?.map((forum) => (
+                      validForums.map((forum) => (
                         <TableRow key={forum.id}>
                           <TableCell className="font-medium">{forum.title}</TableCell>
                           <TableCell>
@@ -254,24 +291,47 @@ export default function AdminPage() {
                       <TableHead>Email</TableHead>
                       <TableHead>Role</TableHead>
                       <TableHead>Joined</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {users?.map((user) => (
-                      <TableRow key={user.id}>
-                        <TableCell className="font-medium">{user.name}</TableCell>
-                        <TableCell>{user.email}</TableCell>
+                    {users?.map((u) => (
+                      <TableRow key={u.id}>
+                        <TableCell className="font-medium">{u.name}</TableCell>
+                        <TableCell>{u.email}</TableCell>
                         <TableCell>
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            user.role === 'admin' ? 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' :
-                            user.role === 'owner' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' :
+                            u.role === 'admin' ? 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' :
+                            u.role === 'owner' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' :
                             'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
                           }`}>
-                            {user.role}
+                            {u.role}
                           </span>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {new Date(user.createdAt).toLocaleDateString()}
+                          {(() => {
+                            if (!u.createdAt) return 'N/A';
+                            
+                            // Handle Firebase/Firestore Timestamp objects
+                            if (typeof u.createdAt === 'object' && 'seconds' in u.createdAt) {
+                              return new Date((u.createdAt as any).seconds * 1000).toLocaleDateString();
+                            }
+                            
+                            // Handle string or number
+                            const date = new Date(u.createdAt);
+                            return isNaN(date.getTime()) ? 'N/A' : date.toLocaleDateString();
+                          })()}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button 
+                            variant="ghost" 
+                            size="icon"
+                            className="text-destructive hover:bg-destructive/10"
+                            onClick={() => handleDeleteUser(u.id, u.name)}
+                            disabled={u.id === user?.id}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}

@@ -26,7 +26,11 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useCreateForumMutation } from "@/features/forumsApi";
+
+// Import RTDB utilities
+import { rtdb } from "@/config/firebase";
+import { ref, push, set, serverTimestamp as rtdbTimestamp } from "firebase/database";
+import { Forum } from "@/types";
 
 const forumSchema = z.object({
   title: z.string().min(2, "Title must be at least 2 characters").max(50),
@@ -43,7 +47,7 @@ interface CreateForumDialogProps {
 
 export function CreateForumDialog({ open: controlledOpen, onOpenChange }: CreateForumDialogProps) {
   const [internalOpen, setInternalOpen] = useState(false);
-  const [createForum, { isLoading }] = useCreateForumMutation();
+  const [isLoading, setIsLoading] = useState(false);
   const { user } = useSelector((state: RootState) => state.auth);
   
   // Use controlled open if provided, otherwise use internal state
@@ -61,31 +65,38 @@ export function CreateForumDialog({ open: controlledOpen, onOpenChange }: Create
 
   const onSubmit = async (data: ForumFormValues) => {
     try {
-      console.log("Creating forum with data:", data);
-      const result = await createForum({
-        ...data,
+      setIsLoading(true);
+      console.log("Creating forum in RTDB:", data);
+
+      const forumsRef = ref(rtdb, 'forums');
+      const newForumRef = push(forumsRef);
+      
+      const forumData = {
+        id: newForumRef.key, // Store the push key as ID for reference
+        title: data.title,
+        description: data.description,
+        slug: data.slug,
         authorName: user?.name || 'Unknown',
         authorRole: user?.role || 'renter',
         createdBy: user?.id || '',
-      }).unwrap();
-      
-      console.log("Forum created successfully:", result);
+        createdAt: rtdbTimestamp(), 
+        likesCount: 0,
+        commentsCount: 0,
+        repliesCount: 0,
+      };
+
+      await set(newForumRef, forumData);
+
+      console.log("Forum created successfully in RTDB");
       form.reset();
       setOpen(false);
       
-      // Show success message
-      alert("Forum created successfully!");
+      // Removed alert as toast/native UI is usually preferred or it closes gracefully
     } catch (error: any) {
       console.error("Failed to create forum:", error);
-      console.error("Error details:", {
-        message: error.message,
-        status: error.status,
-        data: error.data
-      });
-      
-      // Show user-friendly error message
-      const errorMessage = error.data?.error || error.message || "Failed to create forum. Please try again.";
-      alert(`Error: ${errorMessage}`);
+      alert(`Error: ${error.message || "Failed to create forum. Please try again."}`);
+    } finally {
+      setIsLoading(false);
     }
   };
 

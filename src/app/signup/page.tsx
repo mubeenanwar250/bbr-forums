@@ -86,7 +86,7 @@ export default function SignupPage() {
         password: data.password,
         role: data.role,
       })).unwrap();
-      
+
       toast.success(result.message || 'Account created successfully! Please login.');
       router.push('/login');
     } catch (error: any) {
@@ -283,10 +283,11 @@ export default function SignupPage() {
                   </Alert>
                 )}
 
-                  <Button
+                <Button
                   type="submit"
                   className="w-full font-medium h-12 bg-primary text-primary-foreground hover:bg-primary/90"
                   disabled={isLoading}
+                  style={{ backgroundColor: "#ddb467" }}
                 >
                   {isLoading ? (
                     <LoadingSpinner size="sm" text="Creating account..." />

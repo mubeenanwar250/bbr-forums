@@ -4,10 +4,10 @@ import { use, useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
 import MainLayout from "@/components/layout/MainLayout";
-import { useGetForumByIdQuery, useLikeForumMutation } from "@/features/forumsApi";
-import { useFirestoreRealtime } from "@/hooks/useFirestoreRealtime";
-import { collection, addDoc, serverTimestamp, orderBy, deleteDoc, doc } from "firebase/firestore";
-import { db } from "@/config/firebase";
+import { useLikeForumMutation } from "@/features/forumsApi";
+import { useRTDBRealtime } from "@/hooks/useRTDBRealtime";
+import { rtdb } from "@/config/firebase";
+import { ref, push, set, remove, serverTimestamp as rtdbTimestamp, runTransaction, get, onValue } from "firebase/database";
 import { ForumCard } from "@/components/forum/ForumCard";
 import { ForumCardSkeleton } from "@/components/forum/ForumCardSkeleton";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -24,41 +24,91 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function SingleForumPage({ params }: { params: Promise<{ forumSlug: string }> }) {
   const { forumSlug } = use(params);
   const { user, isAuthenticated } = useSelector((state: RootState) => state.auth);
-  const [comment, setComment] = useState("");
+  const [commentInput, setCommentInput] = useState("");
   const [expandedReplies, setExpandedReplies] = useState<Set<string>>(new Set());
+  const [formKey, setFormKey] = useState(0);
   const router = useRouter();
+  const { data: forums, loading: isLoadingForums, error: forumError } = useRTDBRealtime<Forum>('forums');
 
-  const { data: forum, isLoading: isLoadingForum, error: forumError } = useGetForumByIdQuery(forumSlug);
+  const forum = useMemo(() => {
+    if (!forums || !Array.isArray(forums)) return null;
+    return (forums as Forum[]).find(f => f.slug === forumSlug) || null;
+  }, [forums, forumSlug]);
 
-  // Real-time comments using the requested structure: posts/{postId}/comments
-  const commentConstraints = useMemo(() => [orderBy("createdAt", "asc")], []);
-  const { data: comments, loading: isLoadingComments } = useFirestoreRealtime<Comment>(
-    forum ? `posts/${forum.id}/comments` : '',
-    commentConstraints
+  const isLoadingForum = isLoadingForums;
+
+  // Real-time comments using RTDB
+  const { data: comments, loading: isLoadingComments } = useRTDBRealtime<Comment>(
+    forum ? `comments/${forum.id}` : ''
   );
 
   // Create a map of replies for each comment (using Firestore subcollections)
   // For now, we'll just handle comments as requested.
   const repliesMap = new Map<string, Reply[]>();
 
-  const [likeForum, { isLoading: isLiking }] = useLikeForumMutation();
+  // Real-time like count and user like status from RTDB
+  const [rtdbLikesCount, setRtdbLikesCount] = useState<number | null>(null);
+  const [isLikedByUser, setIsLikedByUser] = useState<boolean>(false);
+  const [isLiking, setIsLiking] = useState(false);
+
+  // Subscribe to real-time likes count from the forum object itself
+  useEffect(() => {
+    if (!forum?.id) return;
+    const likesRef = ref(rtdb, `forums/${forum.id}/likesCount`);
+    const unsub = onValue(likesRef, (snap) => {
+      const val = snap.val();
+      setRtdbLikesCount(typeof val === 'number' ? val : (forum.likesCount || 0));
+    });
+    return () => unsub();
+  }, [forum?.id, forum?.likesCount]);
+
+  // Subscribe to real-time user like status
+  useEffect(() => {
+    if (!forum?.id || !user?.id) {
+      setIsLikedByUser(false);
+      return;
+    }
+    const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+    const unsub = onValue(userLikeRef, (snap) => {
+      setIsLikedByUser(snap.exists() && snap.val() === true);
+    });
+    return () => unsub();
+  }, [forum?.id, user?.id]);
 
   const handleLike = async () => {
     if (!isAuthenticated) {
       toast.error('Please login to like forums');
       return;
     }
-
-    if (!forum) {
+    if (!forum || !user) {
       toast.error('Forum not found');
       return;
     }
 
+    setIsLiking(true);
     try {
-      await likeForum({ forumId: forum.id }).unwrap();
-      toast.success(forum.isLiked ? 'Forum unliked' : 'Forum liked');
+      const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+      const likesCountRef = ref(rtdb, `forums/${forum.id}/likesCount`);
+
+      if (isLikedByUser) {
+        // Unlike: remove user like key and decrement count
+        await set(userLikeRef, null);
+        await runTransaction(likesCountRef, (current) => {
+          return Math.max(0, (current || 0) - 1);
+        });
+        toast.success('Forum unliked');
+      } else {
+        // Like: set user like key and increment count
+        await set(userLikeRef, true);
+        await runTransaction(likesCountRef, (current) => {
+          return (current || 0) + 1;
+        });
+        toast.success('Forum liked');
+      }
     } catch (error: any) {
-      toast.error(error.message || 'Failed to like forum');
+      toast.error(error.message || 'Failed to update like');
+    } finally {
+      setIsLiking(false);
     }
   };
 
@@ -70,9 +120,12 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
       return;
     }
 
-    // Only admins can delete comments
-    if (user?.role !== 'admin') {
-      toast.error('Only admins can delete comments');
+    // Admin OR the original Author can delete
+    const isAuthor = user?.id === commentUserId;
+    const isAdmin = user?.role === 'admin';
+
+    if (!isAdmin && !isAuthor) {
+      toast.error('Only admins or the author can delete comments');
       return;
     }
 
@@ -91,11 +144,55 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
 
     try {
       if (!forum) return;
-      await deleteDoc(doc(db, `posts/${forum.id}/comments`, commentId));
+      const commentRef = ref(rtdb, `comments/${forum.id}/${commentId}`);
+      await remove(commentRef);
+      
+      // Also cleanup replies for this comment
+      const repliesRef = ref(rtdb, `forum_replies/${forum.id}/${commentId}`);
+      await remove(repliesRef);
+      
+      // Decrement forum.commentsCount
+      const forumCommentsCountRef = ref(rtdb, `forums/${forum.id}/commentsCount`);
+      await runTransaction(forumCommentsCountRef, (current) => Math.max(0, (current || 0) - 1));
+      
       toast.success('Comment deleted successfully');
     } catch (error: any) {
       console.error('Delete comment error:', error);
       toast.error(error.message || 'Failed to delete comment');
+    }
+  };
+
+  const handleDeleteReply = async (commentId: string, replyId: string, replyUserId: string) => {
+    if (!isAuthenticated) {
+      toast.error('Please login to delete replies');
+      return;
+    }
+
+    const isAuthor = user?.id === replyUserId;
+    const isAdmin = user?.role === 'admin';
+
+    if (!isAdmin && !isAuthor) {
+      toast.error('Only admins or the author can delete replies');
+      return;
+    }
+
+    if (!window.confirm('Are you sure you want to delete this reply?')) {
+      return;
+    }
+
+    try {
+      if (!forum) return;
+      const replyRef = ref(rtdb, `forum_replies/${forum.id}/${commentId}/${replyId}`);
+      await remove(replyRef);
+      
+      // Decrement forum.repliesCount
+      const forumRepliesCountRef = ref(rtdb, `forums/${forum.id}/repliesCount`);
+      await runTransaction(forumRepliesCountRef, (current) => Math.max(0, (current || 0) - 1));
+      
+      toast.success('Reply deleted successfully');
+    } catch (error: any) {
+      console.error('Delete reply error:', error);
+      toast.error(error.message || 'Failed to delete reply');
     }
   };
 
@@ -107,32 +204,44 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
       return;
     }
 
-    if (!comment.trim()) {
+    if (!commentInput.trim()) {
       toast.error('Comment cannot be empty');
       return;
     }
+
+    const contentToSubmit = commentInput.trim();
+    // Clear immediately for better UX
+    setCommentInput('');
+    setFormKey(prev => prev + 1);
+    if (e.currentTarget) e.currentTarget.reset();
 
     try {
       if (!forum) return;
 
       const commentData = {
         forumId: forum.id,
-        content: comment.trim(),
+        content: contentToSubmit,
         userId: user!.id,
         authorName: user!.name,
         authorRole: user!.role,
-        createdAt: serverTimestamp(), // Use Firestore server timestamp
+        createdAt: rtdbTimestamp(),
         likesCount: 0,
         repliesCount: 0,
       };
 
-      await addDoc(collection(db, `posts/${forum.id}/comments`), commentData);
-
-      setComment('');
+      const commentsRef = ref(rtdb, `comments/${forum.id}`);
+      const newCommentRef = push(commentsRef);
+      await set(newCommentRef, commentData);
+      
+      // Increment forum.commentsCount
+      const forumCommentsCountRef = ref(rtdb, `forums/${forum.id}/commentsCount`);
+      await runTransaction(forumCommentsCountRef, (current) => (current || 0) + 1);
+      
       toast.success('Comment added successfully');
     } catch (error: any) {
       console.error('Error adding comment:', error);
       toast.error(error.message || 'Failed to add comment');
+      // Optionally restore text on error if needed, but usually not expected on this platform
     }
   };
 
@@ -157,12 +266,17 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
         authorName: user!.name,
         authorRole: user!.role,
         content: content.trim(),
-        createdAt: serverTimestamp(),
+        createdAt: rtdbTimestamp(),
         likesCount: 0,
       };
 
-      // Ensure consistent structure posts/{forumId}/comments/{commentId}/replies
-      await addDoc(collection(db, `posts/${forum.id}/comments/${commentId}/replies`), replyData);
+      const repliesRef = ref(rtdb, `forum_replies/${forum.id}/${commentId}`);
+      const newReplyRef = push(repliesRef);
+      await set(newReplyRef, replyData);
+
+      // Increment forum.repliesCount
+      const forumRepliesCountRef = ref(rtdb, `forums/${forum.id}/repliesCount`);
+      await runTransaction(forumRepliesCountRef, (current) => (current || 0) + 1);
 
       toast.success('Reply added successfully');
     } catch (error: any) {
@@ -185,9 +299,9 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
     return (
       <MainLayout>
         <div className="space-y-6">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-4 w-96" />
+          <Skeleton className="h-10 w-48 mb-4" />
           <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-64 w-full" />
         </div>
       </MainLayout>
     );
@@ -243,15 +357,15 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
                 </div>
               </div>
 
-              {/* Like Button */}
+              {/* Like Button - real-time via RTDB */}
               <Button
-                variant={forum.isLiked ? "default" : "outline"}
+                variant={isLikedByUser ? "default" : "outline"}
                 onClick={handleLike}
                 disabled={!isAuthenticated || isLiking}
-                className="flex items-center gap-2 w-full sm:w-auto"
+                className="flex items-center gap-2 w-full sm:w-auto transition-all"
               >
-                <Heart className={`h-4 w-4 ${forum.isLiked ? 'fill-current' : ''} ${isLiking ? 'animate-pulse' : ''}`} />
-                {forum.likesCount || 0}
+                <Heart className={`h-4 w-4 ${isLikedByUser ? 'fill-current' : ''} ${isLiking ? 'animate-pulse' : ''}`} />
+                {rtdbLikesCount !== null ? rtdbLikesCount : (forum.likesCount || 0)}
               </Button>
             </div>
           </CardHeader>
@@ -266,13 +380,14 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
             <CardContent className="px-4 sm:px-6">
               <form onSubmit={handleComment} className="space-y-4">
                 <Textarea
+                  key={formKey}
                   placeholder="Share your thoughts..."
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
+                  value={commentInput}
+                  onChange={(e) => setCommentInput(e.target.value)}
                   rows={4}
                   className="resize-none"
                 />
-                <Button type="submit" disabled={!comment.trim()} className="w-full sm:w-auto" style={{ backgroundColor: "#ddb467" }}>
+                <Button type="submit" disabled={!commentInput.trim()} className="w-full sm:w-auto" style={{ backgroundColor: "#ddb467" }}>
                   Post Comment
                 </Button>
               </form>
@@ -305,6 +420,7 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
                     user={user}
                     isAuthenticated={isAuthenticated}
                     handleDeleteComment={handleDeleteComment}
+                    handleDeleteReply={handleDeleteReply}
                     handleReply={handleReply}
                   />
                 ))}
@@ -327,6 +443,7 @@ function CommentItem({
   user,
   isAuthenticated,
   handleDeleteComment,
+  handleDeleteReply,
   handleReply
 }: {
   comment: Comment,
@@ -334,24 +451,28 @@ function CommentItem({
   user: any,
   isAuthenticated: boolean,
   handleDeleteComment: (id: string, userId: string) => void,
+  handleDeleteReply: (commentId: string, replyId: string, replyUserId: string) => void,
   handleReply: (id: string, content: string) => void
 }) {
   const [isReplying, setIsReplying] = useState(false);
   const [replyContent, setReplyContent] = useState("");
   const [showReplies, setShowReplies] = useState(false);
+  const [replyFormKey, setReplyFormKey] = useState(0);
 
-  // Real-time replies for this specific comment
-  const replyConstraints = useMemo(() => [orderBy("createdAt", "asc")], []);
-  const { data: replies } = useFirestoreRealtime<Reply>(
-    `posts/${forum.id}/comments/${comment.id}/replies`,
-    replyConstraints
+  // Real-time replies from RTDB
+  const { data: replies } = useRTDBRealtime<Reply>(
+    `forum_replies/${forum.id}/${comment.id}`
   );
 
-  const formattedDate = comment.createdAt
-    ? (typeof comment.createdAt === 'string'
-      ? new Date(comment.createdAt).toLocaleDateString()
-      : (comment.createdAt as any).toDate?.().toLocaleDateString() || 'Just now')
-    : 'Just now';
+  const formatPostDate = (date: any) => {
+    if (!date) return 'Just now';
+    if (typeof date === 'number') return new Date(date).toLocaleDateString();
+    if (typeof date === 'string') return new Date(date).toLocaleDateString();
+    if (date.toDate) return date.toDate().toLocaleDateString();
+    return 'Just now';
+  };
+
+  const formattedDate = formatPostDate(comment.createdAt);
 
   return (
     <div className="border-b pb-4 last:border-b-0 pt-4">
@@ -388,14 +509,14 @@ function CommentItem({
               </Button>
             )}
 
-            {/* Delete button - admin only */}
-            {isAuthenticated && user?.role === 'admin' && (
+            {/* Delete button - admin or author */}
+            {isAuthenticated && (user?.role === 'admin' || user?.id === comment.userId) && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => handleDeleteComment(comment.id, comment.userId)}
                 className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-8 px-2"
-                title="Delete comment (Admin)"
+                title="Delete comment"
               >
                 <Trash2 className="h-3 w-3" />
               </Button>
@@ -419,14 +540,19 @@ function CommentItem({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  handleReply(comment.id, replyContent);
+                  const contentToSubmit = replyContent.trim();
+                  // Clear immediately
                   setReplyContent("");
+                  setReplyFormKey(prev => prev + 1);
                   setIsReplying(false);
                   setShowReplies(true);
+                  
+                  handleReply(comment.id, contentToSubmit);
                 }}
                 className="space-y-3"
               >
                 <Textarea
+                  key={replyFormKey}
                   placeholder="Write a reply..."
                   value={replyContent}
                   onChange={(e) => setReplyContent(e.target.value)}
@@ -467,13 +593,23 @@ function CommentItem({
                         {reply.authorRole}
                       </span>
                     )}
+                    
                     <span className="text-[10px] text-muted-foreground ml-auto">
-                      {reply.createdAt
-                        ? (typeof reply.createdAt === 'string'
-                          ? new Date(reply.createdAt).toLocaleDateString()
-                          : (reply.createdAt as any).toDate?.().toLocaleDateString() || 'Just now')
-                        : 'Just now'}
+                      {formatPostDate(reply.createdAt)}
                     </span>
+
+                    {/* Delete reply button - admin or author */}
+                    {isAuthenticated && (user?.role === 'admin' || user?.id === reply.userId) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleDeleteReply(comment.id, reply.id, reply.userId)}
+                        className="text-destructive h-6 w-6 p-0 hover:bg-destructive/10"
+                        title="Delete reply"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground">{reply.content}</p>
                 </div>

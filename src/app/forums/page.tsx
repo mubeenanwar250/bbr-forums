@@ -3,10 +3,10 @@
 import { useSelector } from "react-redux";
 import { RootState } from "@/store/store";
 import MainLayout from "@/components/layout/MainLayout";
-import { useGetForumsQuery } from "@/features/forumsApi";
+import { useRTDBRealtime } from "@/hooks/useRTDBRealtime";
 import { ForumCard } from "@/components/forum/ForumCard";
 import { ForumCardSkeleton } from "@/components/forum/ForumCardSkeleton";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Forum } from "@/types";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,10 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function ForumsPage() {
   const { user, isAuthenticated } = useSelector((state: RootState) => state.auth);
   
-  const { data: forums, isLoading, error } = useGetForumsQuery({
-    userId: user?.id,
-    userRole: user?.role
-  });
+  const { data: forums, loading: isLoading, error } = useRTDBRealtime<Forum>('forums');
 
   if (isLoading) {
     return (
@@ -27,7 +24,7 @@ export default function ForumsPage() {
             <Skeleton className="h-8 w-64 mx-auto mb-4" />
             <Skeleton className="h-4 w-96 mx-auto" />
           </div>
-          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {Array.from({ length: 6 }).map((_, index) => (
               <ForumCardSkeleton key={index} />
             ))}
@@ -75,7 +72,7 @@ export default function ForumsPage() {
           )}
         </div>
 
-        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {isLoading ? (
             // Show skeleton cards while loading
             Array.from({ length: 6 }).map((_, index) => (
@@ -86,7 +83,7 @@ export default function ForumsPage() {
               <p className="text-destructive mb-2">Error loading forums</p>
               <p className="text-sm text-muted-foreground">Please try again later</p>
             </div>
-          ) : forums?.length === 0 ? (
+          ) : !forums || (forums as Forum[]).length === 0 ? (
             <div className="col-span-full flex flex-col items-center justify-center py-12">
               <h3 className="text-lg font-semibold mb-2">No forums yet</h3>
               <p className="text-muted-foreground mb-4">
@@ -104,7 +101,7 @@ export default function ForumsPage() {
               )}
             </div>
           ) : (
-            forums?.map((forum) => (
+            (forums as Forum[])?.map((forum) => (
               <ForumCard key={forum.id} forum={forum} />
             ))
           )}

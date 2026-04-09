@@ -41,10 +41,10 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginFormValues) => {
     try {
       const result = await dispatch(loginUser(data)).unwrap();
-      
+
       // Show success toast
       toast.success(`Welcome back, ${result.name}!`);
-      
+
       // Redirect based on user role
       switch (result.role) {
         case 'admin':
@@ -129,7 +129,7 @@ export default function LoginPage() {
                     <AlertDescription>{error}</AlertDescription>
                   </Alert>
                 )}
-                <Button type="submit" className="w-full font-medium h-12 bg-primary text-primary-foreground hover:bg-primary/90" disabled={isLoading}>
+                <Button type="submit" className="w-full font-medium h-12 bg-primary text-primary-foreground hover:bg-primary/90" disabled={isLoading} style={{ backgroundColor: "#ddb467" }}>
                   {isLoading ? (
                     <LoadingSpinner size="sm" text="Signing in..." />
                   ) : (

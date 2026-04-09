@@ -1,16 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useSelector } from "react-redux";
 import { RootState } from "@/store/store";
-import { useGetForumsQuery } from "@/features/forumsApi";
+import { useRTDBRealtime } from "@/hooks/useRTDBRealtime";
+import { Forum } from "@/types";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 
 export function ForumSidebar() {
   const { isAuthenticated, user } = useSelector((state: RootState) => state.auth);
-  const { data: forums, isLoading } = useGetForumsQuery(
-    isAuthenticated && user ? { userId: user.id, userRole: user.role } : undefined
-  );
+  const pathname = usePathname();
+  const { data: forums, loading: isLoading } = useRTDBRealtime<Forum>('forums');
+
+  // Client-side filtering if you still want role-based sidebar visibility, 
+  // though RTDB fetch gets them all. For now, we just display all forums.
+
+  const getLinkClasses = (href: string) => {
+    const isActive = pathname === href;
+    const baseClasses = "group flex w-full items-center rounded-lg px-4 py-3 transition-all";
+    const activeClasses = "border border-primary/20 bg-primary/10 text-foreground dark:text-white font-bold shadow-sm";
+    const inactiveClasses = "border border-transparent text-muted-foreground font-semibold hover:bg-muted dark:hover:bg-[#222] hover:text-foreground dark:hover:text-white";
+    
+    return `${baseClasses} ${isActive ? activeClasses : inactiveClasses}`;
+  };
 
   if (!isAuthenticated) {
     return null; // Don't show sidebar for non-authenticated users
@@ -24,7 +37,7 @@ export function ForumSidebar() {
       <div className="grid grid-flow-row auto-rows-max text-sm gap-3">
         <Link 
           href="/forums" 
-          className="group flex w-full items-center rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-foreground dark:text-white font-bold hover:bg-primary/20 hover:text-primary transition-all shadow-sm"
+          className={getLinkClasses("/forums")}
         >
           All Forums
         </Link>
@@ -34,11 +47,11 @@ export function ForumSidebar() {
             <LoadingSpinner size="sm" />
           </div>
         ) : (
-          forums?.map((forum) => (
+          (forums as Forum[])?.map((forum) => (
             <Link 
               key={forum.id}
               href={`/forums/${forum.slug}`}
-              className="group flex w-full items-center rounded-lg border border-transparent px-4 py-3 text-muted-foreground font-semibold hover:bg-muted dark:hover:bg-[#222] hover:text-foreground dark:hover:text-white transition-all"
+              className={getLinkClasses(`/forums/${forum.slug}`)}
             >
               {forum.title}
             </Link>

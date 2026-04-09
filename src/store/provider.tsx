@@ -53,13 +53,12 @@ function AuthInitializer({ children }: { children: React.ReactNode }) {
         if (currentUser) {
           dispatch(setUser(currentUser));
         } else {
-          // No Firebase user, clear stored data
+          // No Firebase user, clear stored data (which resets isLoading to false)
           dispatch(clearUser());
         }
       } catch (error) {
         console.error('Auth initialization error:', error);
-        // Clear stored data if verification fails
-        await authService.logout();
+        // Clear stored data if verification fails (which resets isLoading to false)
         dispatch(clearUser());
       }
     };

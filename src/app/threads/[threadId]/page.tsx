@@ -3,9 +3,9 @@
 import { use, useMemo, useState } from "react";
 import MainLayout from "@/components/layout/MainLayout";
 import { useGetThreadByIdQuery } from "@/features/threadsApi";
-import { useFirestoreRealtime } from "@/hooks/useFirestoreRealtime";
-import { collection, addDoc, serverTimestamp, orderBy } from "firebase/firestore";
-import { db } from "@/config/firebase";
+import { useRTDBRealtime } from "@/hooks/useRTDBRealtime";
+import { rtdb } from "@/config/firebase";
+import { ref, push, set, remove, serverTimestamp as rtdbTimestamp } from "firebase/database";
 import { ReplyCard } from "@/components/forum/ReplyCard";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 import { formatDistanceToNow } from "date-fns";
@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { deleteDoc, doc } from "firebase/firestore";
 import { toast } from "sonner";
 import { useSelector } from "react-redux";
 import { RootState } from "@/store/store";
@@ -23,13 +24,12 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
   const { user, isAuthenticated } = useSelector((state: RootState) => state.auth);
   const [replyContent, setReplyContent] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formKey, setFormKey] = useState(0);
 
   const { data: thread, isLoading: isLoadingThread } = useGetThreadByIdQuery(threadId);
 
-  const replyConstraints = useMemo(() => [orderBy("createdAt", "asc")], []);
-  const { data: replies, loading: isLoadingReplies } = useFirestoreRealtime<Reply>(
-    `threads/${threadId}/replies`,
-    replyConstraints
+  const { data: replies, loading: isLoadingReplies } = useRTDBRealtime<Reply>(
+    `threads/${threadId}/replies`
   );
 
   const handleAddReply = async (e: React.FormEvent) => {
@@ -43,24 +43,60 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
       return;
     }
 
+    const contentToSubmit = replyContent.trim();
+    // Clear immediately for better UX
+    setReplyContent("");
+    setFormKey(prev => prev + 1);
+    setIsSubmitting(true);
+    if (e.currentTarget) (e.currentTarget as any).reset();
+
     try {
-      setIsSubmitting(true);
-      await addDoc(collection(db, `threads/${threadId}/replies`), {
+      const repliesRef = ref(rtdb, `threads/${threadId}/replies`);
+      const newReplyRef = push(repliesRef);
+      
+      await set(newReplyRef, {
         threadId,
-        content: replyContent.trim(),
+        content: contentToSubmit,
         userId: user!.id,
-        authorId: user!.id, // authorId is used in thread detail
+        authorId: user!.id,
         authorName: user!.name,
         authorRole: user!.role,
-        createdAt: serverTimestamp(),
+        createdAt: rtdbTimestamp(),
       });
-      setReplyContent("");
       toast.success("Reply added successfully");
     } catch (error: any) {
       console.error("Error adding reply:", error);
       toast.error("Failed to add reply");
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteReply = async (replyId: string, replyUserId: string) => {
+    if (!isAuthenticated) {
+      toast.error("Please login to delete replies");
+      return;
+    }
+
+    const isAuthor = user?.id === replyUserId;
+    const isAdmin = user?.role === "admin";
+
+    if (!isAdmin && !isAuthor) {
+      toast.error("Only admins or the author can delete replies");
+      return;
+    }
+
+    if (!window.confirm("Are you sure you want to delete this reply?")) {
+      return;
+    }
+
+    try {
+      const replyRef = ref(rtdb, `threads/${threadId}/replies/${replyId}`);
+      await remove(replyRef);
+      toast.success("Reply deleted successfully");
+    } catch (error: any) {
+      console.error("Delete reply error:", error);
+      toast.error(error.message || "Failed to delete reply");
     }
   };
 
@@ -90,14 +126,19 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
 
         {/* Replies Section */}
         <div className="space-y-6">
-          <h3 className="text-xl font-semibold">Replies ({replies?.length || 0})</h3>
+          <h3 className="text-xl font-semibold">Replies ({Array.isArray(replies) ? (replies as Reply[]).length : 0})</h3>
 
           <div className="space-y-4">
             {isLoadingReplies ? (
               <p>Loading replies...</p>
-            ) : replies && replies.length > 0 ? (
-              replies.map((reply) => (
-                <ReplyCard key={reply.id} reply={reply} />
+            ) : Array.isArray(replies) && replies.length > 0 ? (
+              (replies as Reply[]).map((reply: Reply) => (
+                <ReplyCard 
+                  key={reply.id} 
+                  reply={reply} 
+                  onDelete={() => handleDeleteReply(reply.id, reply.userId)}
+                  canDelete={isAuthenticated && (user?.role === 'admin' || user?.id === reply.userId)}
+                />
               ))
             ) : (
               <p className="text-muted-foreground italic">No replies yet.</p>
@@ -109,6 +150,7 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
               <h4 className="text-lg font-medium mb-4">Add a Reply</h4>
               <form onSubmit={handleAddReply} className="space-y-4">
                 <Textarea
+                  key={formKey}
                   placeholder="Type your reply here..."
                   value={replyContent}
                   onChange={(e) => setReplyContent(e.target.value)}

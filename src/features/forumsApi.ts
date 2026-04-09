@@ -239,6 +239,14 @@ export const forumsApi = apiSlice.injectEndpoints({
       query: () => '/users',
       providesTags: ['User'],
     }),
+    
+    deleteUser: builder.mutation<void, string>({
+      query: (userId) => ({
+        url: `/users/${userId}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['User'],
+    }),
   }),
 });
 
@@ -255,6 +263,7 @@ export const {
   useGetRepliesQuery,
   useCreateReplyMutation,
   useDeleteReplyMutation,
-  useGetUsersQuery
+  useGetUsersQuery,
+  useDeleteUserMutation
 } = forumsApi;
 
