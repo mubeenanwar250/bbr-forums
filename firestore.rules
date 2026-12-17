@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Users collection (Minimal rules for now)
+    match /users/{userId} {
+      allow read, write: if true;
+    }
+
+    // Forums collection rules (For top-level metadata if needed)
+    match /forums/{forumId} {
+      allow read, write: if true;
+    }
+    
+    // Comments collection rules
+    match /forums/{forumId}/comments/{commentId} {
+      allow read, write: if true;
+    }
+    
+    // Replies collection rules (nested under comments)
+    match /forums/{forumId}/comments/{commentId}/replies/{replyId} {
+      allow read, write: if true;
+    }
+
+    // Threads collection rules
+    match /threads/{threadId} {
+      allow read, write: if true;
+    }
+
+    // Thread Replies collection rules
+    match /threads/{threadId}/replies/{replyId} {
+      allow read, write: if true;
+    }
+    
+    // Likes collection rules
+    match /likes/{likeId} {
+      allow read, write: if true;
+    }
+    
+    // Deny all other reads/writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
