@@ -69,6 +69,7 @@ let inMemoryComments = [
     {
         id: 'comment-1',
         forumId: 'bass-boats-1',
+<<<<<<< HEAD
         userId: 'owner-1',
         authorName: 'Owner User',
         authorRole: 'owner',
@@ -89,6 +90,15 @@ let inMemoryComments = [
                 likesCount: 1
             }
         ]
+=======
+        userId: 'admin-1',
+        authorName: 'Admin User',
+        authorRole: 'admin',
+        content: 'Great topic! I recently purchased a Ranger boat and it\'s been amazing for bass fishing.',
+        createdAt: new Date().toISOString(),
+        likesCount: 3,
+        repliesCount: 0,
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
     },
     {
         id: 'comment-2',
@@ -113,6 +123,7 @@ let inMemoryComments = [
         repliesCount: 0,
     },
 ];
+<<<<<<< HEAD
 let inMemoryReplies = [
     {
         id: 'reply-1',
@@ -126,6 +137,8 @@ let inMemoryReplies = [
         likesCount: 1
     }
 ];
+=======
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
 let inMemoryLikes = [
     {
         id: 'like-1',
@@ -157,12 +170,21 @@ const filterForumsByRole = (forums, user) => {
     // This allows better community engagement
     return forums;
 };
+<<<<<<< HEAD
 // GET all forums - public access for Q&A platform
 router.get('/', (req, res) => {
+=======
+// GET all forums - role-based filtering
+router.get('/', auth_1.authMiddleware, (req, res) => {
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
     try {
         const userId = req.query.userId;
         const userRole = req.query.userRole;
         let forums = inMemoryForums;
+<<<<<<< HEAD
+=======
+        // Apply role-based filtering using the updated function
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
         const user = userId && userRole ? { id: userId, role: userRole } : req.user;
         forums = filterForumsByRole(forums, user);
         // Add creator info and interaction data for display
@@ -176,7 +198,11 @@ router.get('/', (req, res) => {
                 authorRole: forum.authorRole,
                 likesCount: forumLikes.length,
                 commentsCount: forumComments.length,
+<<<<<<< HEAD
                 isLiked: req.user?.id ? forumLikes.some(like => like.userId === req.user.id) : false,
+=======
+                isLiked: req.user ? forumLikes.some(like => like.userId === req.user.id) : false,
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
                 createdAt: forum.createdAt,
             };
         });
@@ -186,15 +212,25 @@ router.get('/', (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+<<<<<<< HEAD
 // GET single forum - public access for Q&A platform
 router.get('/:id', (req, res) => {
+=======
+// GET single forum
+router.get('/:id', auth_1.authMiddleware, (req, res) => {
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
     try {
         const forum = inMemoryForums.find(f => f.id === req.params.id || f.slug === req.params.id);
         if (!forum) {
             return res.status(404).json({ error: 'Forum not found' });
         }
+<<<<<<< HEAD
         // Allow everyone to access any forum for public Q&A discussions
         // This promotes better community engagement about fishing and boats
+=======
+        // Allow all authenticated users to access any forum (not just their own)
+        // This promotes better community engagement
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
         res.json(forum);
     }
     catch (error) {
@@ -238,6 +274,7 @@ router.put('/:id', auth_1.authMiddleware, (req, res) => {
     try {
         const { title, description, slug } = req.body;
         const forumId = req.params.id;
+<<<<<<< HEAD
         if (!title && !description && !slug) {
             return res.status(400).json({ error: 'At least one forum field is required' });
         }
@@ -252,6 +289,13 @@ router.put('/:id', auth_1.authMiddleware, (req, res) => {
         }
         // Find forum by ID or slug
         const forumIndex = inMemoryForums.findIndex(f => f.id === forumId || f.slug === forumId);
+=======
+        if (!title || !description || !slug) {
+            return res.status(400).json({ error: 'Title, description, and slug are required' });
+        }
+        // Find forum by ID
+        const forumIndex = inMemoryForums.findIndex(f => f.id === forumId);
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
         if (forumIndex === -1) {
             return res.status(404).json({ error: 'Forum not found' });
         }
@@ -261,17 +305,28 @@ router.put('/:id', auth_1.authMiddleware, (req, res) => {
             return res.status(403).json({ error: 'You can only edit your own forums' });
         }
         // If slug is changing, check if new slug already exists
+<<<<<<< HEAD
         if (slug && slug !== forum.slug) {
             const existingForum = inMemoryForums.find(f => f.slug === slug && f.id !== forum.id);
+=======
+        if (slug !== forum.slug) {
+            const existingForum = inMemoryForums.find(f => f.slug === slug && f.id !== forumId);
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
             if (existingForum) {
                 return res.status(400).json({ error: 'Forum with this slug already exists' });
             }
         }
         const updatedForum = {
             ...forum,
+<<<<<<< HEAD
             ...(title !== undefined ? { title } : {}),
             ...(description !== undefined ? { description } : {}),
             ...(slug !== undefined ? { slug } : {}),
+=======
+            title,
+            description,
+            slug,
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
             updatedAt: new Date().toISOString(),
         };
         inMemoryForums[forumIndex] = updatedForum;
@@ -281,6 +336,7 @@ router.put('/:id', auth_1.authMiddleware, (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+<<<<<<< HEAD
 // Middleware to log all requests
 router.use((req, res, next) => {
     console.log('=== REQUEST LOG ===');
@@ -341,6 +397,8 @@ router.delete('/comments/:commentId', (req, res) => {
         res.status(500).json({ error: 'Failed to delete comment' });
     }
 });
+=======
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
 // DELETE forum
 router.delete('/:id', auth_1.authMiddleware, (req, res) => {
     try {
@@ -397,6 +455,7 @@ router.post('/:id/like', auth_1.authMiddleware, (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+<<<<<<< HEAD
 // GET comments for a forum - PUBLIC ACCESS
 router.get('/:id/comments', (req, res) => {
     try {
@@ -432,6 +491,32 @@ router.get('/:id/comments', (req, res) => {
     }
     catch (error) {
         console.error('Error fetching comments:', error);
+=======
+// GET comments for a forum
+router.get('/:id/comments', auth_1.authMiddleware, (req, res) => {
+    try {
+        const forumIdentifier = req.params.id;
+        const forum = inMemoryForums.find(f => f.id === forumIdentifier || f.slug === forumIdentifier);
+        if (!forum) {
+            return res.status(404).json({ error: 'Forum not found' });
+        }
+        // Check forum access permissions
+        if (req.user.role !== 'admin' && forum.createdBy !== req.user.id) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        const comments = inMemoryComments.filter(comment => comment.forumId === forum.id);
+        // Add like info for each comment
+        const commentsWithLikes = comments.map(comment => {
+            const commentLikes = inMemoryLikes.filter(like => like.commentId === comment.id);
+            return {
+                ...comment,
+                isLiked: req.user ? commentLikes.some(like => like.userId === req.user.id) : false,
+            };
+        });
+        res.json(commentsWithLikes);
+    }
+    catch (error) {
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
         res.status(500).json({ error: error.message });
     }
 });
@@ -466,6 +551,7 @@ router.post('/:id/comments', auth_1.authMiddleware, (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+<<<<<<< HEAD
 // POST reply to comment
 router.post('/:id/comments/:commentId/replies', auth_1.authMiddleware, (req, res) => {
     try {
@@ -505,4 +591,6 @@ router.post('/:id/comments/:commentId/replies', auth_1.authMiddleware, (req, res
         res.status(500).json({ error: error.message });
     }
 });
+=======
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
 exports.default = router;

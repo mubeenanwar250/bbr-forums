@@ -6,8 +6,12 @@ import { useRouter } from "next/navigation";
 import MainLayout from "@/components/layout/MainLayout";
 import { useLikeForumMutation } from "@/features/forumsApi";
 import { useRTDBRealtime } from "@/hooks/useRTDBRealtime";
+<<<<<<< HEAD
 import { auth, rtdb } from "@/config/firebase";
 import { onAuthStateChanged } from "firebase/auth";
+=======
+import { rtdb } from "@/config/firebase";
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
 import { ref, push, set, remove, serverTimestamp as rtdbTimestamp, runTransaction, get, onValue } from "firebase/database";
 import { ForumCard } from "@/components/forum/ForumCard";
 import { ForumCardSkeleton } from "@/components/forum/ForumCardSkeleton";
@@ -55,6 +59,7 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
   // Subscribe to real-time likes count from the forum object itself
   useEffect(() => {
     if (!forum?.id) return;
+<<<<<<< HEAD
     let unsubCount = () => {};
     const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
       unsubCount();
@@ -72,11 +77,23 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
   }, [forum?.id, forum?.likesCount]);
 
   // Subscribe to real-time user like status once Firebase Auth is ready
+=======
+    const likesRef = ref(rtdb, `forums/${forum.id}/likesCount`);
+    const unsub = onValue(likesRef, (snap) => {
+      const val = snap.val();
+      setRtdbLikesCount(typeof val === 'number' ? val : (forum.likesCount || 0));
+    });
+    return () => unsub();
+  }, [forum?.id, forum?.likesCount]);
+
+  // Subscribe to real-time user like status
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
   useEffect(() => {
     if (!forum?.id || !user?.id) {
       setIsLikedByUser(false);
       return;
     }
+<<<<<<< HEAD
 
     let unsubLike = () => {};
     const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
@@ -99,6 +116,17 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
 
   const handleLike = async () => {
     if (!isAuthenticated || !auth.currentUser) {
+=======
+    const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+    const unsub = onValue(userLikeRef, (snap) => {
+      setIsLikedByUser(snap.exists() && snap.val() === true);
+    });
+    return () => unsub();
+  }, [forum?.id, user?.id]);
+
+  const handleLike = async () => {
+    if (!isAuthenticated) {
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
       toast.error('Please login to like forums');
       return;
     }
@@ -109,7 +137,11 @@ export default function SingleForumPage({ params }: { params: Promise<{ forumSlu
 
     setIsLiking(true);
     try {
+<<<<<<< HEAD
       const userLikeRef = ref(rtdb, `forums/${forum.id}/likedBy/${user.id}`);
+=======
+      const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
       const likesCountRef = ref(rtdb, `forums/${forum.id}/likesCount`);
 
       if (isLikedByUser) {

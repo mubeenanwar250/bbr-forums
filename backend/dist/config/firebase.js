@@ -1,4 +1,5 @@
 "use strict";
+<<<<<<< HEAD
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
     var desc = Object.getOwnPropertyDescriptor(m, k);
@@ -40,6 +41,14 @@ const firestore_1 = require("firebase/firestore");
 // Client configuration (for some internal uses if needed)
 const firebaseConfig = {
     apiKey: "AIzaSyAwb-QY__lOIpndMo_uEzEajI6MiW1M7Wo",
+=======
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.db = void 0;
+const app_1 = require("firebase/app");
+const firestore_1 = require("firebase/firestore");
+const firebaseConfig = {
+    apiKey: process.env.FIREBASE_API_KEY || "AIzaSyAwb-QY__lOIpndMo_uEzEajI6MiW1M7Wo",
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
     authDomain: "forum-platform.firebaseapp.com",
     databaseURL: "https://forum-platform-default-rtdb.firebaseio.com",
     projectId: "forum-platform",
@@ -47,6 +56,7 @@ const firebaseConfig = {
     messagingSenderId: "899947688987",
     appId: "1:899947688987:web:31c931b60f37b43e43b4be",
 };
+<<<<<<< HEAD
 // Initialize Client SDK
 const app = !(0, app_1.getApps)().length ? (0, app_1.initializeApp)(firebaseConfig) : (0, app_1.getApp)();
 // Export Firestore client instance (needed by some routes)
@@ -62,3 +72,7 @@ if (admin.apps.length === 0) {
 exports.adminAuth = admin.auth();
 exports.adminDb = admin.database();
 exports.default = app;
+=======
+const app = !(0, app_1.getApps)().length ? (0, app_1.initializeApp)(firebaseConfig) : (0, app_1.getApp)();
+exports.db = (0, firestore_1.getFirestore)(app);
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51

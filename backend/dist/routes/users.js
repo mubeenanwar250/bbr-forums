@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const auth_1 = require("../middleware/auth");
+<<<<<<< HEAD
 const firebase_1 = require("../config/firebase");
 const router = (0, express_1.Router)();
 // POST signup - create new user
@@ -19,11 +20,25 @@ router.get('/', auth_1.authMiddleware, (0, auth_1.roleMiddleware)(['admin']), as
     try {
         const listUsersResult = await firebase_1.adminAuth.listUsers();
         res.json(listUsersResult.users);
+=======
+const router = (0, express_1.Router)();
+// Mock user database
+const users = [
+    { id: 'admin-1', name: 'Admin User', email: 'admin@forum.com', role: 'admin', createdAt: new Date().toISOString() },
+    { id: 'owner-1', name: 'Owner User', email: 'owner@forum.com', role: 'owner', createdAt: new Date().toISOString() },
+    { id: 'renter-1', name: 'Renter User', email: 'renter@forum.com', role: 'renter', createdAt: new Date().toISOString() },
+];
+// GET all users - admin only
+router.get('/', auth_1.authMiddleware, (0, auth_1.roleMiddleware)(['admin']), (req, res) => {
+    try {
+        res.json(users);
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
     }
     catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+<<<<<<< HEAD
 // DELETE user - admin only
 router.delete('/:id', auth_1.authMiddleware, (0, auth_1.roleMiddleware)(['admin']), async (req, res) => {
     try {
@@ -52,5 +67,13 @@ router.delete('/:id', auth_1.authMiddleware, (0, auth_1.roleMiddleware)(['admin'
         console.error('API Error deleting user:', error);
         res.status(500).json({ error: error.message });
     }
+=======
+// Legacy endpoints for compatibility
+router.get('/:id', (req, res) => {
+    res.json({ id: req.params.id, username: 'john_doe', posts: 15, reputation: 100 });
+});
+router.put('/:id', (req, res) => {
+    res.json({ id: req.params.id, ...req.body });
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
 });
 exports.default = router;

@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
+<<<<<<< HEAD
 import { onAuthStateChanged } from 'firebase/auth';
 import { ref, onValue, DataSnapshot } from 'firebase/database';
 import { auth, rtdb } from '@/config/firebase';
+=======
+import { ref, onValue, off, DataSnapshot } from 'firebase/database';
+import { rtdb } from '@/config/firebase';
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
 
 export function useRTDBRealtime<T = any>(
   path: string,
@@ -20,6 +25,7 @@ export function useRTDBRealtime<T = any>(
       return;
     }
 
+<<<<<<< HEAD
     let unsubscribeDb: (() => void) | null = null;
     let active = true;
     let subscribedUid: string | null | undefined = undefined;
@@ -42,6 +48,14 @@ export function useRTDBRealtime<T = any>(
       unsubscribeDb = onValue(
         dbRef,
         (snapshot) => {
+=======
+    setLoading(true);
+    const dbRef = ref(rtdb, path);
+
+    const unsubscribe = onValue(
+      dbRef,
+      (snapshot) => {
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
         if (!options.isList) {
           setData(snapshot.val() as T);
           setLoading(false);
@@ -85,6 +99,7 @@ export function useRTDBRealtime<T = any>(
         setError(err);
         setLoading(false);
       }
+<<<<<<< HEAD
       );
     });
 
@@ -93,6 +108,11 @@ export function useRTDBRealtime<T = any>(
       unsubscribeAuth();
       if (unsubscribeDb) unsubscribeDb();
     };
+=======
+    );
+
+    return () => unsubscribe();
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
   }, [path]);
 
   return { data, loading, error };

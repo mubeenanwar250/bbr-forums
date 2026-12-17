@@ -7,8 +7,12 @@ import { RootState } from "@/store/store";
 import { Forum } from "@/types";
 import { toast } from "sonner";
 import { useEffect, useState } from "react";
+<<<<<<< HEAD
 import { auth, rtdb } from "@/config/firebase";
 import { onAuthStateChanged } from "firebase/auth";
+=======
+import { rtdb } from "@/config/firebase";
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
 import { ref, onValue, set, runTransaction } from "firebase/database";
 
 export function ForumCard({ forum }: { forum: Forum }) {
@@ -30,12 +34,17 @@ export function ForumCard({ forum }: { forum: Forum }) {
     }
   };
 
+<<<<<<< HEAD
   // Real-time user like status. Wait for Firebase Auth so the read is not rejected.
+=======
+  // Real-time user like status
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
   useEffect(() => {
     if (!forum?.id || !user?.id) {
       setIsLikedByUser(false);
       return;
     }
+<<<<<<< HEAD
 
     let unsubLike = () => {};
     const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
@@ -54,13 +63,24 @@ export function ForumCard({ forum }: { forum: Forum }) {
       unsubAuth();
       unsubLike();
     };
+=======
+    const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+    const unsub = onValue(userLikeRef, (snap) => {
+      setIsLikedByUser(snap.exists() && snap.val() === true);
+    });
+    return () => unsub();
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
   }, [forum?.id, user?.id]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     
+<<<<<<< HEAD
     if (!isAuthenticated || !auth.currentUser) {
+=======
+    if (!isAuthenticated) {
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
       toast.error('Please login to like');
       return;
     }
@@ -69,7 +89,11 @@ export function ForumCard({ forum }: { forum: Forum }) {
 
     setIsLiking(true);
     try {
+<<<<<<< HEAD
       const userLikeRef = ref(rtdb, `forums/${forum.id}/likedBy/${user.id}`);
+=======
+      const userLikeRef = ref(rtdb, `forum_user_likes/${forum.id}/${user.id}`);
+>>>>>>> 0ad78cc98dd25556cccafcd8b8ea23439f1b9a51
       const likesCountRef = ref(rtdb, `forums/${forum.id}/likesCount`);
 
       if (isLikedByUser) {
